@@ -8,6 +8,10 @@ import com.jox3.tvdesktop.data.Channel
 import com.jox3.tvdesktop.data.SavedItem
 import com.jox3.tvdesktop.data.TvRepo
 import com.jox3.tvdesktop.player.Aspect
+import com.jox3.tvdesktop.player.Failover
+import com.jox3.tvdesktop.player.FrameWatch
+import com.jox3.tvdesktop.player.PlayState
+import com.jox3.tvdesktop.player.Stability
 import com.jox3.tvdesktop.player.VideoPlayer
 import kotlinx.coroutines.launch
 
@@ -96,8 +100,160 @@ class LiveController(val repo: TvRepo, val player: VideoPlayer) {
         this.list = list
         this.listName = listName
         current = ch
-        player.play(repo.api.liveUrl(ch.id), ch.name, live = true)
-        repo.library.addRecentChannel(SavedItem("live", ch.id, ch.name, ch.logo, categoryId = ch.categoryId))
+        // Siempre la mejor opción: la señal elegida en el buscador, la de otro servidor puesta desde
+        // aquí, o la de respaldo que funcionó la última vez
+        tried.clear(); switching = false; switchedNow = false; exhausted = false; liveStatus = null
+        backup = Failover.preset?.takeIf { it.first == ch.id }?.second
+            ?: Failover.external[ch.id]
+            ?: if (Failover.enabled) Failover.remembered(repo.api.account, ch, accounts) else null
+        Failover.preset = null
+        backup?.let { tried += it.key }
+        startSource()
+        if (!ch.id.startsWith("ext:")) repo.library.addRecentChannel(SavedItem("live", ch.id, ch.name, ch.logo, categoryId = ch.categoryId))
+        poke()
+    }
+
+    // ── Respaldo automático y vigilante de señal (igual que Android) ──
+
+    /** Tus servidores (para buscar otra señal del canal). Lo pone la pantalla principal. */
+    var accounts: List<com.jox3.tvdesktop.data.Account> = emptyList()
+    /** Señal de respaldo en uso (null = la del canal en este servidor). */
+    var backup by mutableStateOf<Failover.Alt?>(null); private set
+    /** "… se quedó cargando · buscando otra señal…" mientras se cambia. */
+    var liveStatus by mutableStateOf<String?>(null); private set
+    private val tried = HashSet<String>()
+    private var switching = false
+    private var switchedNow = false
+    private var exhausted = false
+    private var watchJob: kotlinx.coroutines.Job? = null
+    // Medición para el puntaje de estabilidad
+    private var srcAcc: com.jox3.tvdesktop.data.Account? = null
+    private var srcId = ""
+    private var srcT0 = 0L
+    private var srcReady = false
+
+    private fun sourceUrl(ch: Channel): String =
+        backup?.let { com.jox3.tvdesktop.data.XtreamApi(it.account).liveUrl(it.id) } ?: repo.api.liveUrl(ch.id)
+
+    private fun startSource() {
+        val ch = current ?: return
+        srcAcc = backup?.account ?: repo.api.account
+        srcId = backup?.id ?: ch.id
+        srcT0 = System.currentTimeMillis()
+        srcReady = false
+        player.play(sourceUrl(ch), ch.name, live = true)
+        startWatch(ch)
+    }
+
+    /**
+     * Mira el canal cada segundo: si arranca (puntaje), si se pega, si se queda cargando más de
+     * 12 s o el reproductor no logra reconectar (→ otra señal), y si la imagen está negra o quieta.
+     */
+    private fun startWatch(ch: Channel) {
+        watchJob?.cancel()
+        watchJob = scope.launch {
+            var loadingFor = 0
+            var wasPlaying = false
+            var prev: IntArray? = null
+            var blackFor = 0
+            var stillFor = 0
+            var asked = false
+            var tick = 0
+            while (current?.id == ch.id && vod == null) {
+                kotlinx.coroutines.delay(1000)
+                if (current?.id != ch.id || vod != null) return@launch
+                tick++
+                when (val s = player.state) {
+                    PlayState.Playing -> {
+                        loadingFor = 0
+                        if (!srcReady) {
+                            srcReady = true; exhausted = false; liveStatus = null
+                            srcAcc?.let { Stability.started(it, srcId, System.currentTimeMillis() - srcT0) }
+                            if (switchedNow) {
+                                switchedNow = false
+                                val b = backup
+                                // Funcionó: se recuerda para arrancar ahí la próxima vez
+                                if (b != null) Failover.remember(repo.api.account, ch, b) else Failover.forget(repo.api.account, ch)
+                                notice("⇄ Ahora desde " + (b?.let { Failover.label(repo.api.account, it, accounts) } ?: "la señal original"))
+                            }
+                        }
+                        wasPlaying = true
+                        // Vigilante de imagen (cada 2 s)
+                        if (Failover.enabled && FrameWatch.enabled && tick % 2 == 0) {
+                            val l = player.lumaGrid()
+                            if (l != null) {
+                                val avg = l.average()
+                                val diff = prev?.let { pv -> l.indices.sumOf { kotlin.math.abs(l[it] - pv[it]) }.toDouble() / l.size } ?: 99.0
+                                prev = l
+                                blackFor = if (avg < 14) blackFor + 2 else 0
+                                stillFor = if (diff < 1.2) stillFor + 2 else 0
+                                if (blackFor >= 16) { failover(ch, "se ve en negro"); return@launch }
+                                // Quieta 12 s: la IA mira una foto (una vez por canal)
+                                if (stillFor >= 12 && !asked) {
+                                    asked = true
+                                    val r = FrameWatch.isBroken(player, ch.name)
+                                    if (current?.id != ch.id) return@launch
+                                    if (r != null && r.first) { failover(ch, r.second.ifBlank { "muestra un aviso de error" }.lowercase()); return@launch }
+                                }
+                            }
+                        }
+                    }
+                    PlayState.Opening, is PlayState.Buffering -> {
+                        // Se pegó después de haber arrancado: cuenta para el puntaje
+                        if (wasPlaying && srcReady) { srcAcc?.let { Stability.stalled(it, srcId) }; wasPlaying = false }
+                        prev = null; blackFor = 0; stillFor = 0
+                        if (++loadingFor >= 12 && Failover.enabled) { failover(ch, "se quedó cargando"); return@launch }
+                    }
+                    is PlayState.Reconnecting -> {
+                        wasPlaying = false; prev = null
+                        // Al segundo intento (una búsqueda por ronda de fallos)
+                        if (s.attempt >= 2 && Failover.enabled && !exhausted && tried.size < 12) { failover(ch, "no responde"); return@launch }
+                    }
+                    is PlayState.Failed -> {
+                        if (Failover.enabled && !exhausted && tried.size < 12) { failover(ch, "no responde"); return@launch }
+                    }
+                    else -> { prev = null }
+                }
+            }
+        }
+    }
+
+    /** El canal falló: pasa a la siguiente señal del mismo canal. Si no hay más, siguen los reintentos. */
+    private fun failover(ch: Channel, why: String) {
+        if (switching || current?.id != ch.id) return
+        switching = true
+        // La señal que falló baja su puntaje
+        srcAcc?.let { if (!srcReady) Stability.failed(it, srcId) else Stability.stalled(it, srcId) }
+        srcAcc = null
+        liveStatus = "${ch.name} $why · buscando otra señal…"
+        scope.launch {
+            val alts = runCatching { Failover.candidates(repo, ch, accounts, tried) }.getOrDefault(emptyList())
+            switching = false
+            if (current?.id != ch.id || vod != null) return@launch
+            val alt = alts.firstOrNull()
+            if (alt == null) {
+                // Sin más señales: los reintentos de siempre sobre la actual
+                exhausted = true
+                liveStatus = null
+                tried.clear(); backup?.let { tried += it.key }
+                startSource()
+                return@launch
+            }
+            exhausted = true   // se rearma cuando una señal arranca
+            tried += alt.key
+            tried += repo.api.account.key + "|" + ch.id
+            backup = if (alt.account.key == repo.api.account.key && alt.id == ch.id) null else alt
+            switchedNow = true
+            liveStatus = "Cambiando a ${Failover.label(repo.api.account, alt, accounts)}…"
+            startSource()
+        }
+    }
+
+    /** Volver a cargar el canal (botón Reintentar): otra ronda de señales. */
+    fun reloadLive() {
+        if (current == null) return
+        tried.clear(); backup?.let { tried += it.key }; exhausted = false; liveStatus = null
+        startSource()
         poke()
     }
 
@@ -280,7 +436,10 @@ class LiveController(val repo: TvRepo, val player: VideoPlayer) {
         leaveTogether()
         saveVodProgress()
         player.stop()
+        watchJob?.cancel()
         current = null
+        backup = null
+        liveStatus = null
         vod = null
         com.jox3.tvdesktop.player.Skips.end()
         mode = ViewMode.EMBEDDED

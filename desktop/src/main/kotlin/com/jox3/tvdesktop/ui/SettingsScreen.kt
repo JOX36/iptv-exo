@@ -107,6 +107,11 @@ fun SettingsScreen(live: LiveController, version: String) {
                     Divider()
                     Toggle("epg.internet", true, "Guía de internet",
                         "Si tu servidor no trae guía de programación, se descarga de internet (como en la app).")
+                    Divider()
+                    Toggle("live.failover", true, "Cambiar sola de señal si el canal falla",
+                        "Si el canal se cae o se queda cargando, pasa a otra señal del mismo canal (otra calidad o tus otros servidores) sin salir del reproductor.")
+                    Toggle("live.frameWatch", true, "Vigilar la imagen (letreros de error, pantalla negra)",
+                        "Pantalla negra o un letrero de \"canal no disponible\": cambia de señal. Para los letreros le pregunta a la IA con una foto (máximo 60 al día).")
                 }
 
                 // ── Categorías ──
