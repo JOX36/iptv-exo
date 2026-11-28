@@ -84,13 +84,15 @@ fun SearchScreen(live: LiveController, onOpen: (ServerHub.Copy) -> Unit) {
     // Catálogo del servidor actual (se arma una vez por sesión)
     val index by produceState(repo.cachedIndex()) { if (value == null) value = runCatching { repo.searchIndex() }.getOrNull() }
     val idxVersion by ServerHub.indexVersion
-    val results by produceState<ServerHub.Results?>(null, query, only, index, idxVersion, searchAll) {
+    // Búsqueda normal al instante; con frases o sin resultados: nombres parecidos e IA (igual que Android)
+    val outcome by produceState<com.jox3.tvdesktop.data.SmartSearch.Outcome?>(null, query, only, index, idxVersion, searchAll) {
         val q = query.trim()
         val idx = index
         if (q.length < 2 || idx == null) { value = null; return@produceState }
         delay(250) // espera a que termine de escribir
-        value = ServerHub.search(q, servers.account, idx, servers.all, only, includeOthers = searchAll)
+        com.jox3.tvdesktop.data.SmartSearch.run(q, servers.account, idx, servers.all, only, includeOthers = searchAll) { value = it }
     }
+    val results = outcome?.results
 
     // Lo que midieron los demás equipos con las señales de los canales encontrados (para "Mejor opción")
     val stabV by com.jox3.tvdesktop.player.Stability.version
@@ -189,12 +191,18 @@ fun SearchScreen(live: LiveController, onOpen: (ServerHub.Copy) -> Unit) {
                 }
                 q.length < 2 -> item { History(lib.searchHistory, onPick = { query = it }, onRemove = { lib.removeSearch(it) }, onClear = { lib.clearSearches() }) }
                 results == null -> item { Text("Buscando…", color = Jx.Faint, fontFamily = Exo2, modifier = Modifier.padding(vertical = 20.dp)) }
-                results!!.isEmpty -> item { Text("No se encontró \"$q\"", color = Jx.Muted, fontFamily = Exo2, fontSize = 15.sp, modifier = Modifier.padding(vertical = 20.dp)) }
+                results.isEmpty && outcome?.thinking != true -> item { Text("No se encontró \"$q\"", color = Jx.Muted, fontFamily = Exo2, fontSize = 15.sp, modifier = Modifier.padding(vertical = 20.dp)) }
                 else -> {
-                    val r = results!!
+                    val r = results
+                    val o = outcome
+                    if (o?.thinking == true) item {
+                        Text("✨ Entendiendo lo que buscas…", color = Jx.Accent, fontFamily = Exo2, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp))
+                    } else if (!o?.say.isNullOrBlank()) item {
+                        Text("✨ " + o!!.say, color = Jx.Accent, fontFamily = Exo2, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp))
+                    }
                     if (r.channels.isNotEmpty()) {
                         item { SectionTitle("Canales", r.channels.size) }
-                        items(r.channels, key = { "c" + it.key }) { h -> ChannelHit(h, servers, epgV, stabV, onChoose = { lib.addSearch(query); choose = h }) { open(h) } }
+                        items(r.channels, key = { "c" + it.key }) { h -> ChannelHit(h, servers, epgV, stabV, label = outcome?.labels?.get(h.key), onChoose = { lib.addSearch(query); choose = h }) { open(h) } }
                     }
                     if (r.movies.isNotEmpty()) {
                         item { SectionTitle("Películas", r.movies.size) }
@@ -311,7 +319,8 @@ private fun SectionTitle(title: String, count: Int) {
 
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-private fun ChannelHit(h: ServerHub.Hit, servers: ServerCtx, epgVersion: Int, stabVersion: Int, onChoose: () -> Unit, onClick: () -> Unit) {
+private fun ChannelHit(h: ServerHub.Hit, servers: ServerCtx, epgVersion: Int, stabVersion: Int, label: String? = null,
+                       onChoose: () -> Unit, onClick: () -> Unit) {
     // La mejor señal, si no es la de este servidor ("▶ B · FHD")
     val best = remember(h, stabVersion) { if (h.copies.size > 1) com.jox3.tvdesktop.player.Stability.best(h.copies, servers.account) else null }
     val bestLabel = best?.let { b ->
@@ -334,7 +343,10 @@ private fun ChannelHit(h: ServerHub.Hit, servers: ServerCtx, epgVersion: Int, st
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(h.name, color = Jx.Text, fontFamily = Exo2, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (now.isNotEmpty()) Text("▶ $now", color = Jx.Accent, fontFamily = Exo2, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // Búsqueda con IA: lo que pasa en ese canal ("En vivo: …", "8:00 p. m. · …")
+                if (label != null) Text(label, color = Jx.Gold, fontFamily = Exo2, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                else if (now.isNotEmpty()) Text("▶ $now", color = Jx.Accent, fontFamily = Exo2, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (bestLabel != null) Text("$bestLabel  ·  clic derecho: elegir otra", color = Jx.Gold, fontFamily = Exo2, fontSize = 11.sp, maxLines = 1)
             }
             ServerLetters(h, servers)

@@ -132,8 +132,11 @@ fun HomeScreen(
     LaunchedEffect(account.key) {
         ServerHub.pendingOpen?.let { p -> if (p.account.key == account.key) { ServerHub.pendingOpen = null; openHere(p) } }
         ServerHub.refresh(accounts)
+        // El catálogo para buscar se prepara apenas abre (del disco en 1–2 s): al buscar ya está listo
+        delay(4000) // primero que cargue lo de este servidor
+        launch { runCatching { repo.searchIndex() } }
         if (accounts.size > 1 && ServerHub.searchAllEnabled()) {
-            delay(8000) // primero que cargue lo de este servidor
+            delay(3000)
             ServerHub.ensureIndexes(accounts.filter { it.key != account.key })
         }
     }

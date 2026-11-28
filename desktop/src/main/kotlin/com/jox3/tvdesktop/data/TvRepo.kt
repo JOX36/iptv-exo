@@ -4,6 +4,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import com.jox3.tvdesktop.core.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -248,11 +249,13 @@ class TvRepo(val api: XtreamApi, val library: LibraryStore) {
         index?.let { return it }
         val job = synchronized(this) {
             building ?: indexScope.async {
-                // De a una lista (menos memoria). Si una falla, se sigue con las otras.
-                val ch = safeList { api.channels() }
-                val mv = safeList { api.movies() }
-                val sr = safeList { api.series() }
-                withContext(Dispatchers.Default) { Index(ch, mv, sr) }.also { index = it }
+                // Primero lo guardado en el equipo (al instante); si es de hace más de 6 h, se renueva aparte
+                CatalogCache.load(api.account)?.let { saved ->
+                    index = saved
+                    if ((CatalogCache.age(api.account) ?: Long.MAX_VALUE) > CatalogCache.REFRESH_AGE) indexScope.launch { runCatching { download() } }
+                    return@async saved
+                }
+                download()
             }.also { building = it }
         }
         return try { job.await() } catch (e: Exception) {
@@ -260,6 +263,19 @@ class TvRepo(val api: XtreamApi, val library: LibraryStore) {
             synchronized(this) { if (building === job) building = null }                 // falló: el próximo intento empieza de nuevo
             throw e
         }
+    }
+
+    /** Descarga el catálogo completo (de a una lista: menos memoria) y lo guarda en el equipo. */
+    private suspend fun download(): Index {
+        val ch = safeList { api.channels() }
+        val mv = safeList { api.movies() }
+        val sr = safeList { api.series() }
+        // Si todo vino vacío (sin internet), no se pisa lo que ya había
+        if (ch.isEmpty() && mv.isEmpty() && sr.isEmpty()) index?.let { return it }
+        val idx = withContext(Dispatchers.Default) { Index(ch, mv, sr) }
+        index = idx
+        withContext(Dispatchers.IO) { CatalogCache.save(api.account, idx) }
+        return idx
     }
 
     /** Como runCatching, pero sin tragarse la cancelación (para no dejar listas vacías a medias). */
