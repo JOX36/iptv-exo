@@ -153,7 +153,7 @@ object Failover {
         val res = runCatching {
             val body = JSONObject().put("n", ch.name).put("c", JSONArray(near.map { it.name })).toString()
             val req = Request.Builder().url("${CloudSync.SERVER}/v1/ai/same").post(body.toRequestBody("application/json".toMediaType())).build()
-            CloudSync.http.newCall(req).execute().use { r ->
+            CloudSync.ai.newCall(req).execute().use { r ->
                 if (!r.isSuccessful) null else JSONObject(r.body?.string().orEmpty()).optJSONArray("same")
             }
         }.getOrNull() ?: return emptySet()

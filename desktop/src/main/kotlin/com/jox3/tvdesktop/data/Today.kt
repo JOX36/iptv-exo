@@ -166,7 +166,7 @@ object Today {
                     .put("items", JSONArray(cands.map { it.line })).toString()
                 val req = okhttp3.Request.Builder().url("${CloudSync.SERVER}/v1/ai/today")
                     .post(body.toRequestBody("application/json".toMediaType())).build()
-                CloudSync.http.newCall(req).execute().use { r ->
+                CloudSync.ai.newCall(req).execute().use { r ->
                     if (!r.isSuccessful) { status.value = "La IA no respondió (HTTP ${r.code}). Se reintenta al volver al Inicio."; null }
                     else JSONObject(r.body?.string().orEmpty()).optJSONArray("picks")
                 }

@@ -57,7 +57,7 @@ object SmartSearch {
                 val body = JSONObject().put("q", query.trim().take(200)).put("now", now).toString()
                 val req = Request.Builder().url("${CloudSync.SERVER}/v1/ai/search")
                     .post(body.toRequestBody("application/json".toMediaType())).build()
-                CloudSync.http.newCall(req).execute().use { r ->
+                CloudSync.ai.newCall(req).execute().use { r ->
                     if (!r.isSuccessful) return@runCatching null
                     val o = JSONObject(r.body?.string().orEmpty())
                     if (!o.optBoolean("ok")) return@runCatching null
