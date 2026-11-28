@@ -5,4 +5,5 @@
     <string name="widget_continue">Seguir viendo</string>
     <string name="widget_empty">Abre JOX3 TV y mira algo para verlo aquí.</string>
     <string name="widget_last_channel">Último canal</string>
+    <string name="widget_channels">Tus canales</string>
 </resources>

@@ -77,4 +77,18 @@ class NamesTest {
             Names.channelList(listOf("CNN en Español", "NOTI | CNN INGLES", "NOTI | RT EN ESPANOL", "NOTI | CNN INTERNACIONAL", "DW EN ESP", "IMAGEN"), "TV NOTICIAS"))
         assertEquals(listOf("ESPN | 2", "WIN SPORTS"), Names.channelList(listOf("ESPN | 2", "DEPORTES | WIN SPORTS"), "ESPN DEPORTES"))
     }
+
+    @Test fun flechasYPuntos() {
+        val cat = Names.category("→ CULTURA ←")
+        kotlin.test.assertTrue(cat.endsWith("CULTURA") && !cat.contains('→') && !cat.contains('←'), cat)
+        assertEquals("FUTBÓL CHILE", Names.clean("→ FUTBÓL CHILE ←").uppercase())
+        assertEquals(listOf("LOVE NATURE (HD)", "TLC (HD) 1", "EL GOURMET (HD) 2"),
+            Names.channelList(listOf("CUL• LOVE NATURE (HD)", "CUL• TLC (HD) »1«", "CUL• EL GOURMET (HD) »2«"), "→ CULTURA ←"))
+        assertEquals("ESPN 2", Names.channel("➜ ESPN 2 ⬅"))
+    }
+
+    @Test fun guiaVacia() {
+        listOf("No Data", "NO DATA", "No Information", "Sin información", "N/A", "---").forEach { kotlin.test.assertTrue(Names.isEmptyProgram(it), it) }
+        listOf("Rosalinda", "Noticias Caracol", "Data Science", "No Mires Arriba").forEach { kotlin.test.assertFalse(Names.isEmptyProgram(it), it) }
+    }
 }
