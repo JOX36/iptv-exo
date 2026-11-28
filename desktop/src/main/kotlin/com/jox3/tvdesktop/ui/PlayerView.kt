@@ -382,7 +382,9 @@ private fun BottomBar(live: LiveController, now: Long, onToggleFull: () -> Unit,
                 if (vod == null) RoundButton(Ico.LIST, "Canales (C)", selected = live.panel == Panel.CHANNELS) { live.toggle(Panel.CHANNELS) }
                 if (vod == null) RoundButton(Ico.GUIDE, "Guía: ahora y lo que sigue (G)", selected = live.panel == Panel.PROGRAMS) { live.toggle(Panel.PROGRAMS) }
                 if (vod == null) RoundButton(Ico.RESTART, "Desde el inicio: el programa de ahora desde que empezó") { live.restartCurrent() }
-                if (vod == null) RoundButton(Ico.SEARCH, "Elegir guía", selected = live.panel == Panel.GUIDE_PICK) { live.toggle(Panel.GUIDE_PICK) }
+                if (vod == null) RoundButton(Ico.GUIDE_PICK, "Elegir guía: si la guía no coincide con lo que ves", selected = live.panel == Panel.GUIDE_PICK) {
+                    live.guideFor = null; live.toggle(Panel.GUIDE_PICK)
+                }
                 if (vod == null) RoundButton(Ico.RECORD, "Grabar", selected = live.panel == Panel.RECORD) { live.toggle(Panel.RECORD) }
                 if (vod == null) RoundButton(Ico.SPARK, "¿Qué estoy viendo? (la IA mira la imagen)", selected = live.panel == Panel.WHAT) { live.toggle(Panel.WHAT) }
                 if (vod == null && live.openMulti != null) RoundButton(Ico.GRID, "Multipantalla: este canal y hasta 3 más") { live.openMulti?.invoke(live.current) }
@@ -600,7 +602,12 @@ private fun SidePanel(live: LiveController) {
             Panel.TOGETHER -> TogetherPanel()
             Panel.PROGRAMS -> live.current?.let { ProgramsPanel(live, it) }
             Panel.RECORD -> live.current?.let { RecordPanel(live, it) }
-            Panel.GUIDE_PICK -> live.current?.let { GuidePickPanel(live.repo, it) }
+            Panel.GUIDE_PICK -> (live.guideFor ?: live.current)?.let { ch ->
+                Column {
+                    if (live.guideFor != null) GhostButton("← Volver a los canales") { live.guideFor = null; live.panel = Panel.CHANNELS }
+                    GuidePickPanel(live.repo, ch)
+                }
+            }
             Panel.SKIP -> SkipPanel(live)
             Panel.WHAT -> live.current?.let { WhatPanel(live, it) }
             Panel.NONE -> {}
@@ -617,21 +624,55 @@ private fun ChannelsPanel(live: LiveController) {
         if (i > 0) state.scrollToItem((i - 3).coerceAtLeast(0))
     }
     LazyColumn(state = state, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        itemsIndexed(list, key = { _, c -> c.id }) { _, c ->
-            val playing = c.id == live.current?.id
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                    .background(if (playing) Jx.SurfaceHi else Color.Transparent)
-                    .clickable { live.play(c, list, live.listName) }
-                    .pointerHoverIcon(PointerIcon.Hand)
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("${c.num}", color = if (playing) Jx.Accent else Jx.Faint, fontFamily = Exo2, fontSize = 13.sp, modifier = Modifier.width(40.dp))
-                RemoteImage(c.logo, c.name, Modifier.size(30.dp).clip(RoundedCornerShape(6.dp)))
-                Spacer(Modifier.width(10.dp))
+        itemsIndexed(list, key = { _, c -> c.id }) { _, c -> PanelChannelRow(live, c, list) }
+    }
+}
+
+/**
+ * Un canal de la lista dentro del reproductor: con lo que dan ahora y su avance (como en la lista
+ * de En vivo). Al pasar el mouse aparece el botón para elegir su guía; también con clic derecho.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun PanelChannelRow(live: LiveController, c: Channel, list: List<Channel>) {
+    val repo = live.repo
+    val playing = c.id == live.current?.id
+    val version by repo.epgVersion
+    // Se pide solo si la fila queda visible un instante (al bajar rápido no se piden todas)
+    val epg by produceState(repo.cachedEpg(c), c.id, version) {
+        if (value.isNullOrEmpty()) { kotlinx.coroutines.delay(250); value = repo.epg(c) }
+    }
+    val now = epg?.let { TvRepo.nowPlaying(it) }
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    fun pickGuide() { live.guideFor = c; live.panel = Panel.GUIDE_PICK }
+    androidx.compose.foundation.ContextMenuArea(items = {
+        listOf(androidx.compose.foundation.ContextMenuItem("Elegir guía de este canal") { pickGuide() })
+    }) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                .background(when { playing -> Jx.SurfaceHi; hovered -> Jx.Surface; else -> Color.Transparent })
+                .hoverable(source)
+                .clickable { live.play(c, list, live.listName) }
+                .pointerHoverIcon(PointerIcon.Hand)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("${c.num}", color = if (playing) Jx.Accent else Jx.Faint, fontFamily = Exo2, fontSize = 13.sp, modifier = Modifier.width(34.dp))
+            RemoteImage(c.logo, c.name, Modifier.size(30.dp).clip(RoundedCornerShape(6.dp)))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(c.name, color = if (playing) Jx.Accent else Jx.Text, fontFamily = Exo2, fontSize = 14.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (now != null) {
+                    Text(now.label, color = if (hovered || playing) Jx.TextSoft else Jx.Faint, fontFamily = Exo2, fontSize = 12.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    ProgressLine(now.progress(), Modifier.fillMaxWidth(), height = 2.dp)
+                }
+            }
+            if (hovered) {
+                Spacer(Modifier.width(6.dp))
+                RoundButton(Ico.GUIDE_PICK, "Elegir guía de este canal", small = true) { pickGuide() }
             }
         }
     }
@@ -725,7 +766,11 @@ private fun ProgramsPanel(live: LiveController, ch: Channel) {
         else "Este canal no guarda programas pasados en tu servidor (no se puede ver desde el inicio).",
         color = if (ch.archiveDays > 0) Jx.Accent else Jx.Faint, fontFamily = Exo2, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
     if (epg == null) { Note("Cargando guía…"); return }
-    if (list.isEmpty()) { Note("Sin guía para este canal. Prueba con «Elegir guía»."); return }
+    if (list.isEmpty()) {
+        Note("Sin guía para este canal.")
+        Choice("Elegir guía", false) { live.guideFor = null; live.panel = Panel.GUIDE_PICK }
+        return
+    }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         items(list, key = { it.start }) { p ->
             val airing = now in p.start until p.end

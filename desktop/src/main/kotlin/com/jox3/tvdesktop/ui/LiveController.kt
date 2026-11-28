@@ -66,6 +66,8 @@ class LiveController(val repo: TvRepo, val player: VideoPlayer) {
     var listName by mutableStateOf(""); private set
     var mode by mutableStateOf(ViewMode.EMBEDDED)
     var panel by mutableStateOf(Panel.NONE)
+    /** "Elegir guía" de un canal de la lista (null = el que se está viendo). */
+    var guideFor by mutableStateOf<Channel?>(null)
     /** Hora (ms) del apagado automático, o null. */
     var sleepAt by mutableStateOf<Long?>(null)
     /** Número de canal que se está escribiendo con el teclado. */

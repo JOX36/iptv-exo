@@ -20,7 +20,7 @@ import kotlin.math.sin
 
 /** Iconos propios dibujados (no dependen de fuentes ni de paquetes externos). */
 enum class Ico { PLAY, PAUSE, PREV, NEXT, VOLUME, MUTE, FULLSCREEN, EXIT_FULLSCREEN, MINI, STAR, STAR_FILLED,
-    LIST, INFO, SUBTITLES, AUDIO, PICTURE, SLEEP, SEARCH, CLOSE, GUIDE, REFRESH, LIVE, USER, CLOCK, SETTINGS, RECORD, RESTART, GRID, SPARK }
+    LIST, INFO, SUBTITLES, AUDIO, PICTURE, SLEEP, SEARCH, CLOSE, GUIDE, REFRESH, LIVE, USER, CLOCK, SETTINGS, RECORD, RESTART, GRID, GUIDE_PICK, SPARK }
 
 @Composable
 fun JxIcon(ico: Ico, size: Dp = 20.dp, color: Color = Jx.Text, modifier: Modifier = Modifier) {
@@ -115,6 +115,13 @@ private fun DrawScope.drawIco(ico: Ico, c: Color) {
             // Destello de 4 puntas (IA) y uno pequeño
             drawPath(path(0.42f to 0.1f, 0.52f to 0.42f, 0.84f to 0.52f, 0.52f to 0.62f, 0.42f to 0.94f, 0.32f to 0.62f, 0.0f to 0.52f, 0.32f to 0.42f), c)
             drawPath(path(0.8f to 0.06f, 0.84f to 0.18f, 0.96f to 0.22f, 0.84f to 0.26f, 0.8f to 0.38f, 0.76f to 0.26f, 0.64f to 0.22f, 0.76f to 0.18f), c)
+        }
+        Ico.GUIDE_PICK -> {
+            // Guía con una marca de "elegida": la guía correcta para el canal
+            drawRoundRect(c, p(0.08f, 0.14f), Size(s * 0.62f, s * 0.56f), CornerRadius(s * 0.06f), style = stroke)
+            line(0.08f, 0.34f, 0.7f, 0.34f); line(0.3f, 0.34f, 0.3f, 0.7f)
+            drawLine(c, p(0.52f, 0.72f), p(0.66f, 0.86f), w * 1.3f, StrokeCap.Round)
+            drawLine(c, p(0.66f, 0.86f), p(0.94f, 0.52f), w * 1.3f, StrokeCap.Round)
         }
         Ico.REFRESH -> {
             drawArc(c, 30f, 290f, false, p(0.18f, 0.18f), Size(s * 0.64f, s * 0.64f), style = stroke)
