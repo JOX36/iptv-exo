@@ -8,6 +8,9 @@ import java.io.File
 import java.io.FileInputStream
 import java.text.Normalizer
 import java.text.SimpleDateFormat
+import kotlinx.coroutines.launch
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
@@ -403,12 +406,98 @@ object ExternalEpg {
         if (manual.isNotEmpty()) return if (manual == "none") null else map[manual]
         val ck = name + "\u0000" + (tvgId ?: "") + "\u0000" + (countryHint ?: "")
         matchCache[ck]?.let { return if (it.isEmpty()) null else map[it] }
-        val found = findMatch(name, tvgId, countryHint)
+        var found = findMatch(name, tvgId, countryHint)
+        // Sin pareja por nombre: lo que eligió la IA (o se le pregunta, en segundo plano)
+        if (found == null) {
+            val ai = aiPick(name)
+            if (ai == null) aiAsk(name) else if (ai.isNotEmpty()) found = map[ai]
+        }
         matchCache[ck] = found?.key ?: ""
         return found
     }
 
-    private fun findMatch(name: String, tvgId: String?, countryHint: String?): Chan? {
+    /**
+     * Emparejamiento rápido, solo exacto (código de guía o nombre): para revisar miles de canales
+     * de un servidor de una vez (p. ej. qué canales del servidor tienen guía).
+     */
+    fun quickMatch(name: String, tvgId: String?): Chan? =
+        if (chans.isEmpty()) null else runCatching { findMatch(name, tvgId, null, exactOnly = true) }.getOrNull()
+
+    // ── IA: canales que no se pudieron emparejar por nombre (igual que Android) ──
+    // La IA del servidor de JOX3 elige entre las guías más parecidas (o dice que ninguna).
+    // Lo que decide queda guardado en el equipo y en el servidor (sirve para todos).
+
+    /** Se llama cuando la IA emparejó canales nuevos (la pantalla vuelve a pedir la guía). */
+    @Volatile var onAiPicked: (() -> Unit)? = null
+    private const val AI_MAX_PER_SESSION = 400
+    private val aiPrefs = com.jox3.tvdesktop.core.JsonPrefs("guia-ia.json")
+    private val aiScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+    private val aiPending = LinkedHashMap<String, String>()
+    private val aiTried = java.util.Collections.synchronizedSet(HashSet<String>())
+    @Volatile private var aiRunning = false
+
+    private fun aiKey(name: String) = "ai:" + (keysOf(name).firstOrNull() ?: name.lowercase(Locale.ROOT))
+
+    /** Guía elegida por la IA: clave del canal, "" si dijo que ninguna, null si aún no se preguntó. */
+    private fun aiPick(name: String): String? = aiPrefs.string(aiKey(name))?.let { if (it == "none") "" else it }
+
+    private fun aiAsk(name: String) {
+        if (!com.jox3.tvdesktop.core.Settings.bool("epg.ai", true)) return
+        val k = aiKey(name)
+        if (aiTried.size >= AI_MAX_PER_SESSION || !aiTried.add(k)) return
+        synchronized(aiPending) { aiPending[k] = name }
+        if (aiRunning) return
+        aiRunning = true
+        aiScope.launch {
+            try {
+                kotlinx.coroutines.delay(2500)   // juntar los canales de la pantalla en una sola pregunta
+                while (true) {
+                    val batch = synchronized(aiPending) {
+                        aiPending.entries.take(20).map { it.key to it.value }.also { b -> b.forEach { aiPending.remove(it.first) } }
+                    }
+                    if (batch.isEmpty()) break
+                    if (aiBatch(batch)) {
+                        matchCache.clear()
+                        onAiPicked?.invoke()
+                    }
+                }
+            } finally { aiRunning = false }
+        }
+    }
+
+    /** Pregunta por un grupo de canales. true si alguno quedó con guía. */
+    private fun aiBatch(batch: List<Pair<String, String>>): Boolean {
+        val cands = batch.map { (_, name) -> candidates(name, 10) }
+        val items = org.json.JSONArray()
+        val asked = ArrayList<Int>()
+        batch.forEachIndexed { i, (k, _) ->
+            if (cands[i].isEmpty()) aiPrefs.put(k, "none")    // nada parecido: no hay que preguntar
+            else {
+                asked += i
+                items.put(org.json.JSONObject().put("n", batch[i].second)
+                    .put("c", org.json.JSONArray(cands[i].map { displayName(it) + " [" + countryOf(it.code).take(2) + "]" })))
+            }
+        }
+        if (asked.isEmpty()) return false
+        val res = runCatching {
+            val req = okhttp3.Request.Builder().url("${CloudSync.SERVER}/v1/ai/epg")
+                .post(org.json.JSONObject().put("items", items).toString().toRequestBody("application/json".toMediaType()))
+                .build()
+            CloudSync.http.newCall(req).execute().use { r ->
+                if (!r.isSuccessful) null else org.json.JSONObject(r.body?.string().orEmpty()).optJSONArray("r")
+            }
+        }.getOrNull() ?: return false
+        var any = false
+        asked.forEachIndexed { j, i ->
+            if (j >= res.length() || res.isNull(j)) return@forEachIndexed
+            val v = res.optInt(j, -1)
+            if (v in cands[i].indices) { aiPrefs.put(batch[i].first, cands[i][v].key); any = true }
+            else aiPrefs.put(batch[i].first, "none")
+        }
+        return any
+    }
+
+    private fun findMatch(name: String, tvgId: String?, countryHint: String?, exactOnly: Boolean = false): Chan? {
         val idx = index
         // País del canal: el que trae el nombre ("EC | …") o el de su categoría.
         val country = tokensPrefix(name) ?: countryHint?.uppercase(Locale.ROOT)?.takeIf { it.length in 2..3 }
@@ -427,6 +516,7 @@ object ExternalEpg {
         }
         val keys = keysOf(name)
         keys.forEach { k -> best(idx[k], k)?.let { return it } }
+        if (exactOnly) return null
         // "Citytv Bogotá" → "City TV": la guía tiene el nombre corto y el servidor le agrega la ciudad.
         val letters = Regex("[a-z]{4,}")
         var pre: String? = null

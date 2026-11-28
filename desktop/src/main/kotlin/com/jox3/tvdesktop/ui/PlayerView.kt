@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -383,6 +384,7 @@ private fun BottomBar(live: LiveController, now: Long, onToggleFull: () -> Unit,
                 if (vod == null) RoundButton(Ico.RESTART, "Desde el inicio: el programa de ahora desde que empezó") { live.restartCurrent() }
                 if (vod == null) RoundButton(Ico.SEARCH, "Elegir guía", selected = live.panel == Panel.GUIDE_PICK) { live.toggle(Panel.GUIDE_PICK) }
                 if (vod == null) RoundButton(Ico.RECORD, "Grabar", selected = live.panel == Panel.RECORD) { live.toggle(Panel.RECORD) }
+                if (vod == null) RoundButton(Ico.SPARK, "¿Qué estoy viendo? (la IA mira la imagen)", selected = live.panel == Panel.WHAT) { live.toggle(Panel.WHAT) }
                 if (vod == null && live.openMulti != null) RoundButton(Ico.GRID, "Multipantalla: este canal y hasta 3 más") { live.openMulti?.invoke(live.current) }
                 RoundButton(Ico.AUDIO, "Audio (A)", selected = live.panel == Panel.AUDIO) { live.toggle(Panel.AUDIO) }
                 RoundButton(Ico.SUBTITLES, "Subtítulos (S)", selected = live.panel == Panel.SUBTITLES) { live.toggle(Panel.SUBTITLES) }
@@ -533,6 +535,7 @@ private fun SidePanel(live: LiveController) {
             Panel.GUIDE_PICK -> "Elegir guía"
             Panel.RECORD -> "⏺ Grabar"
             Panel.SKIP -> "Intro y créditos"
+            Panel.WHAT -> "✨ ¿Qué estoy viendo?"
             Panel.NONE -> ""
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -599,6 +602,7 @@ private fun SidePanel(live: LiveController) {
             Panel.RECORD -> live.current?.let { RecordPanel(live, it) }
             Panel.GUIDE_PICK -> live.current?.let { GuidePickPanel(live.repo, it) }
             Panel.SKIP -> SkipPanel(live)
+            Panel.WHAT -> live.current?.let { WhatPanel(live, it) }
             Panel.NONE -> {}
         }
     }
@@ -887,5 +891,34 @@ private fun SkipPanel(live: LiveController) {
         if (live.creditsAt > 0) Choice("Los créditos están mal", false) { com.jox3.tvdesktop.player.Skips.reportWrong("credits") }
         Note("La intro y los créditos los reconoce la app JOX3 TV del TV Box o del celular al ver 2 capítulos; " +
             "lo aprendido se comparte con todos y aquí se usa igual.")
+    }
+}
+
+/** "¿Qué estoy viendo?": la IA mira la imagen (3 fotos) y la guía, y lo explica. Igual que Android. */
+@Composable
+private fun WhatPanel(live: LiveController, ch: Channel) {
+    var ask by remember(ch.id) { mutableStateOf(0) }
+    val res by produceState<Result<com.jox3.tvdesktop.player.FrameWatch.What>?>(null, ch.id, ask) {
+        value = null
+        val now = live.repo.cachedEpg(ch)?.let { TvRepo.nowPlaying(it) }
+        value = com.jox3.tvdesktop.player.FrameWatch.identify(live.player, ch.name, now?.label.orEmpty(), now?.description.orEmpty(), now?.episode.orEmpty())
+    }
+    Column(Modifier.fillMaxWidth().verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val r = res
+        when {
+            r == null -> Note("✨ Mirando la imagen…")
+            r.isFailure -> Note(r.exceptionOrNull()?.message ?: "No se pudo.")
+            else -> r.getOrNull()?.let { w ->
+                Text(w.title.ifBlank { "Esto es lo que veo" }, color = Jx.Accent, fontFamily = Exo2, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                if (w.episodeLine.isNotBlank()) Text("📺 " + w.episodeLine, color = Jx.Text, fontFamily = Exo2, fontSize = 14.sp)
+                if (w.why.isNotBlank()) Text("✔ " + w.why, color = Jx.Muted, fontFamily = Exo2, fontSize = 13.sp)
+                if (w.alternatives.isNotEmpty()) Text("No estoy seguro del capítulo. Podría ser: " + w.alternatives.joinToString(" · "),
+                    color = Jx.TextSoft, fontFamily = Exo2, fontSize = 13.sp)
+                Text(w.text, color = Jx.Text, fontFamily = Exo2, fontSize = 14.sp)
+                w.facts.forEach { f -> Text("• $f", color = Jx.TextSoft, fontFamily = Exo2, fontSize = 13.sp) }
+            }
+        }
+        if (res != null) GhostButton("Preguntar de nuevo") { ask++ }
+        Note("Hasta 40 consultas al día en este equipo. No reconoce personas por la cara: solo nombra a alguien si su nombre sale en pantalla o en la guía.")
     }
 }

@@ -151,6 +151,38 @@ object Tmdb {
         return info
     }
 
+    /**
+     * Nombre real de un capítulo según TMDB: "Nombre en español (Original)". "" si no lo encuentra.
+     * Para "¿Qué estoy viendo?": la IA dice serie, temporada y capítulo, y TMDB da el nombre exacto.
+     */
+    suspend fun episodeName(series: String, season: Int, episode: Int): String =
+        episodeInfo(series, season, episode)?.first.orEmpty()
+
+    private val showIds = HashMap<String, Int>()
+
+    /** Nombre ("En español (Original)") y resumen de un capítulo según TMDB (igual que Android). */
+    suspend fun episodeInfo(series: String, season: Int, episode: Int): Pair<String, String>? = withContext(Dispatchers.IO) {
+        val k = key()
+        if (k.length < 20 || series.isBlank() || season <= 0 || episode <= 0) return@withContext null
+        runCatching {
+            val id = synchronized(showIds) { showIds[series.lowercase()] }
+                ?: (search(k, "tv", series)?.optInt("id") ?: return@runCatching null).also { synchronized(showIds) { showIds[series.lowercase()] = it } }
+            val esO = get(k, "tv/$id/season/$season/episode/$episode", "language=es-MX")
+            val enO = runCatching { get(k, "tv/$id/season/$season/episode/$episode", "language=en-US") }.getOrNull()
+            val es = esO.optString("name")
+            val en = enO?.optString("name").orEmpty()
+            // TMDB pone "Episodio 3" cuando no hay nombre traducido
+            val esOk = es.takeIf { it.isNotBlank() && !Regex("^(episodio|episode|capítulo)\\s*\\d+$", RegexOption.IGNORE_CASE).matches(it) }
+            val name = when {
+                esOk != null && en.isNotBlank() && !en.equals(esOk, ignoreCase = true) -> "$esOk ($en)"
+                esOk != null -> esOk
+                else -> en
+            }
+            val overview = esO.optString("overview").ifBlank { enO?.optString("overview").orEmpty() }
+            if (name.isBlank() && overview.isBlank()) null else name to overview
+        }.getOrNull()
+    }
+
     /** Primer resultado de la búsqueda, usando el año del nombre si lo trae. */
     private fun search(k: String, type: String, name: String): JSONObject? {
         val clean = cleanTitle(name)

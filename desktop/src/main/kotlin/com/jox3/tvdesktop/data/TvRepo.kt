@@ -115,6 +115,9 @@ class TvRepo(val api: XtreamApi, val library: LibraryStore) {
 
     @Volatile private var epgCodes: List<String> = emptyList()
 
+    /** Países de la guía de internet de este servidor ("co,us"…), para compartir "Lo mejor de hoy". */
+    fun epgCountries(): String = epgCodes.sorted().joinToString(",")
+
     /** Un solo aviso por pantalla (aunque se pida muchas veces mientras descarga). */
     private val onExternalReady: () -> Unit = {
         // Los canales que quedaron sin guía se vuelven a consultar
@@ -126,6 +129,8 @@ class TvRepo(val api: XtreamApi, val library: LibraryStore) {
         synchronized(catCountry) { liveCats.forEach { catCountry[it.id] = EpgCountries.ofCategory(it.raw) } }
         if (!com.jox3.tvdesktop.core.Settings.bool("epg.internet", true)) return // apagada en Ajustes
         epgCodes = EpgCountries.filesFor(liveCats)
+        // Canales que la IA empareja después: se vuelve a pedir su guía
+        ExternalEpg.onAiPicked = onExternalReady
         requestExternal()
         // Guía completa del servidor (si la tiene): solo los canales que existen en él
         ServerEpg.ensure(api, ids = {
