@@ -70,7 +70,7 @@ object KeyRouter {
     var handler: ((KeyEvent) -> Boolean)? = null
 }
 
-private enum class Tab(val label: String) { LIVE("En vivo"), MOVIES("Películas"), SERIES("Series"), SEARCH("Buscar"), SETTINGS("Ajustes") }
+private enum class Tab(val label: String) { LIVE("En vivo"), TODAY("✨ Hoy"), MOVIES("Películas"), SERIES("Series"), SEARCH("Buscar"), SETTINGS("Ajustes") }
 
 /**
  * Inicio tras entrar: barra superior con secciones y cuenta, y la sección elegida.
@@ -139,6 +139,18 @@ fun HomeScreen(
             delay(3000)
             ServerHub.ensureIndexes(accounts.filter { it.key != account.key })
         }
+    }
+
+    /** "Lo mejor de hoy" y sus avisos: el servidor en uso y la vigilancia de la guía. */
+    com.jox3.tvdesktop.data.Today.repo = repo
+    LaunchedEffect(Unit) { com.jox3.tvdesktop.data.Today.watch() }
+
+    /** Pone un programa de "Lo mejor de hoy" (con su mejor señal, aunque esté en otro servidor). */
+    fun playToday(p: com.jox3.tvdesktop.data.Today.Pick, list: List<com.jox3.tvdesktop.data.Today.Pick>) {
+        val i = list.indexOf(p).coerceAtLeast(0)
+        val chans = list.mapIndexed { k, x -> (if (k == i) x.prepare() else x.channel).copy(num = k + 1) }
+        tab = Tab.LIVE
+        live.play(chans[i], chans, "Lo mejor de hoy")
     }
 
     /** Empieza una película o episodio: deja el canal en vivo y ocupa toda la ventana. */
@@ -460,6 +472,7 @@ fun HomeScreen(
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (tab) {
                     Tab.LIVE -> LiveScreen(live, ::toggleFull, ::toggleMini)
+                    Tab.TODAY -> TodayScreen(live, ::playToday)
                     Tab.MOVIES -> VodScreen(live, Section.VOD, onPlay = ::startVod)
                     Tab.SERIES -> VodScreen(live, Section.SERIES, onPlay = ::startVod)
                     Tab.SEARCH -> SearchScreen(live) { c ->
@@ -507,6 +520,12 @@ fun HomeScreen(
                     else live.notice("Ese servidor ya no está en este perfil")
                 },
                 onClose = { com.jox3.tvdesktop.data.Reminders.due.value = null })
+        }
+        // "Avísame cuando juegue…": está por empezar
+        com.jox3.tvdesktop.data.Today.banner.value?.let { a ->
+            TodayBanner(a, Modifier.align(Alignment.BottomCenter).padding(bottom = 28.dp),
+                onWatch = { com.jox3.tvdesktop.data.Today.banner.value = null; playToday(a, listOf(a)) },
+                onClose = { com.jox3.tvdesktop.data.Today.banner.value = null })
         }
         // Avisos (recordatorio puesto, grabación programada, desde el inicio…)
         live.notice?.let { (text, at) ->

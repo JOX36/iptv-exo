@@ -198,7 +198,16 @@ fun SearchScreen(live: LiveController, onOpen: (ServerHub.Copy) -> Unit) {
                     if (o?.thinking == true) item {
                         Text("✨ Entendiendo lo que buscas…", color = Jx.Accent, fontFamily = Exo2, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp))
                     } else if (!o?.say.isNullOrBlank()) item {
-                        Text("✨ " + o!!.say, color = Jx.Accent, fontFamily = Exo2, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp))
+                        Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("✨ " + o!!.say, color = Jx.Accent, fontFamily = Exo2, fontSize = 14.sp)
+                            // Partido o evento: avisar cuando empiece (la guía se vigila mientras el programa está abierto)
+                            o.alertTerms.firstOrNull()?.let { term ->
+                                val on = term.lowercase() in com.jox3.tvdesktop.data.Today.alerts
+                                GhostButton(if (on) "🔔 Te aviso cuando juegue “$term” · quitar" else "🔔 Avísame cuando juegue “$term”") {
+                                    if (on) com.jox3.tvdesktop.data.Today.removeAlert(term.lowercase()) else com.jox3.tvdesktop.data.Today.addAlert(term)
+                                }
+                            }
+                        }
                     }
                     if (r.channels.isNotEmpty()) {
                         item { SectionTitle("Canales", r.channels.size) }

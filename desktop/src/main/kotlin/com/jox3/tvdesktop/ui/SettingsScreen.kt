@@ -26,6 +26,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -156,9 +157,28 @@ fun SettingsScreen(live: LiveController, version: String) {
                     ToggleRow("Buscar en todos los servidores", "El buscador incluye tus otros servidores guardados.", all) {
                         all = it; ServerHub.setSearchAll(it)
                     }
+                    Toggle("epg.ai", true, "Guía con IA",
+                        "Los canales que salen sin guía porque su nombre no se parece al de la guía de internet se emparejan con IA (sin inventar: si ninguno es el mismo canal, lo deja sin guía). Tu elección en «Elegir guía» siempre manda.")
                     Toggle("search.ai", true, "Búsqueda con IA",
                         "Frases completas como \"pon el partido de Millonarios\" o \"películas de acción con Stallone\". Las búsquedas cortas siguen igual de rápidas; si la IA no responde, ves la búsqueda normal.")
                     Text("Los servidores y su estado están en Cuenta (arriba a la derecha).", color = Jx.Faint, fontFamily = Exo2, fontSize = 12.sp)
+                }
+
+                // ── Lo mejor de hoy y avisos ──
+                Card("✨ Lo mejor de hoy") {
+                    var on by remember { mutableStateOf(com.jox3.tvdesktop.data.Today.enabled) }
+                    ToggleRow("Mostrar «Lo mejor de hoy»", "La IA elige lo más atractivo de la guía del día entre los canales de tus servidores (pestaña ✨ Hoy).", on) {
+                        on = it; com.jox3.tvdesktop.data.Today.enabled = it
+                        if (!it) com.jox3.tvdesktop.data.Today.picks.value = emptyList() else com.jox3.tvdesktop.data.Today.refresh()
+                    }
+                    Text("Estado: " + com.jox3.tvdesktop.data.Today.status.value, color = Jx.Faint, fontFamily = Exo2, fontSize = 12.sp)
+                    GhostButton("Volver a preparar «Lo mejor de hoy»") { com.jox3.tvdesktop.data.Today.refresh() }
+                    LaunchedEffect(Unit) { com.jox3.tvdesktop.data.Today.loadAlerts() }
+                    val alerts = com.jox3.tvdesktop.data.Today.alerts.toList()
+                    if (alerts.isNotEmpty()) {
+                        Text("Avisos («Avísame cuando juegue…»):", color = Jx.Muted, fontFamily = Exo2, fontSize = 13.sp)
+                        alerts.forEach { t -> GhostButton("🔔 “$t” · quitar") { com.jox3.tvdesktop.data.Today.removeAlert(t) } }
+                    }
                 }
 
                 // ── Nube ──

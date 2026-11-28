@@ -20,7 +20,7 @@ import kotlin.math.sin
 
 /** Iconos propios dibujados (no dependen de fuentes ni de paquetes externos). */
 enum class Ico { PLAY, PAUSE, PREV, NEXT, VOLUME, MUTE, FULLSCREEN, EXIT_FULLSCREEN, MINI, STAR, STAR_FILLED,
-    LIST, INFO, SUBTITLES, AUDIO, PICTURE, SLEEP, SEARCH, CLOSE, GUIDE, REFRESH, LIVE, USER, CLOCK, SETTINGS, RECORD, RESTART, GRID, GUIDE_PICK }
+    LIST, INFO, SUBTITLES, AUDIO, PICTURE, SLEEP, SEARCH, CLOSE, GUIDE, REFRESH, LIVE, USER, CLOCK, SETTINGS, RECORD, RESTART, GRID, GUIDE_PICK, SPARK }
 
 @Composable
 fun JxIcon(ico: Ico, size: Dp = 20.dp, color: Color = Jx.Text, modifier: Modifier = Modifier) {
@@ -110,6 +110,11 @@ private fun DrawScope.drawIco(ico: Ico, c: Color) {
         Ico.GUIDE -> {
             drawRoundRect(c, p(0.1f, 0.16f), Size(s * 0.8f, s * 0.68f), CornerRadius(s * 0.06f), style = stroke)
             line(0.1f, 0.38f, 0.9f, 0.38f); line(0.38f, 0.38f, 0.38f, 0.84f); line(0.64f, 0.38f, 0.64f, 0.84f)
+        }
+        Ico.SPARK -> {
+            // Destello de 4 puntas (IA) y uno pequeño
+            drawPath(path(0.42f to 0.1f, 0.52f to 0.42f, 0.84f to 0.52f, 0.52f to 0.62f, 0.42f to 0.94f, 0.32f to 0.62f, 0.0f to 0.52f, 0.32f to 0.42f), c)
+            drawPath(path(0.8f to 0.06f, 0.84f to 0.18f, 0.96f to 0.22f, 0.84f to 0.26f, 0.8f to 0.38f, 0.76f to 0.26f, 0.64f to 0.22f, 0.76f to 0.18f), c)
         }
         Ico.GUIDE_PICK -> {
             // Guía con una marca de "elegida": la guía correcta para el canal
