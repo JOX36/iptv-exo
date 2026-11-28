@@ -47,7 +47,7 @@ object FrameWatch {
             runCatching {
                 val body = JSONObject().put("n", channelName.take(80)).put("img", Base64.getEncoder().encodeToString(jpg)).toString()
                 val req = Request.Builder().url("${CloudSync.SERVER}/v1/ai/frame").post(body.toRequestBody("application/json".toMediaType())).build()
-                CloudSync.http.newCall(req).execute().use { r ->
+                CloudSync.ai.newCall(req).execute().use { r ->
                     if (!r.isSuccessful) return@runCatching null
                     val o = JSONObject(r.body?.string().orEmpty())
                     if (!o.optBoolean("ok")) null else o.optBoolean("bad") to o.optString("why")
@@ -103,7 +103,7 @@ object FrameWatch {
         if (shots.isEmpty()) return Result.failure(Exception("No pude tomar la imagen del canal. Prueba cuando se esté viendo."))
         fun post(path: String, body: JSONObject): JSONObject {
             val req = Request.Builder().url("${CloudSync.SERVER}$path").post(body.toString().toRequestBody("application/json".toMediaType())).build()
-            return CloudSync.http.newCall(req).execute().use { r ->
+            return CloudSync.ai.newCall(req).execute().use { r ->
                 val o = JSONObject(r.body?.string().orEmpty().ifBlank { "{}" })
                 if (!r.isSuccessful || !o.optBoolean("ok")) throw Exception("La IA no está disponible en este momento. Prueba en un rato.")
                 o
@@ -151,7 +151,16 @@ object FrameWatch {
                     base.copy(season = t.first, episode = t.second, episodeTitle = t.third!!.first, sure = conf == "alta",
                         why = pick?.optString("why").orEmpty())
                 } else base.copy(alternatives = info.take(3).map { label(it) })
-            }.recoverCatching { e -> throw if (e.message?.startsWith("La IA") == true) e else Exception("Sin conexión con la IA. Revisa el internet.") }
+            }.recoverCatching { e ->
+                com.jox3.tvdesktop.core.Log.w("¿Qué estoy viendo?: ${e.javaClass.simpleName}: ${e.message}")
+                throw when {
+                    e.message?.startsWith("La IA") == true -> e
+                    e is java.net.SocketTimeoutException || e is java.io.InterruptedIOException ->
+                        Exception("La IA tardó demasiado en responder. Prueba de nuevo en un momento.")
+                    e is java.net.UnknownHostException || e is java.net.ConnectException -> Exception("Sin conexión con la IA. Revisa el internet.")
+                    else -> Exception("La IA respondió algo que no se entendió. Prueba de nuevo.")
+                }
+            }
                 .onSuccess { countWhat() }
         }
     }

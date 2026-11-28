@@ -483,7 +483,7 @@ object ExternalEpg {
             val req = okhttp3.Request.Builder().url("${CloudSync.SERVER}/v1/ai/epg")
                 .post(org.json.JSONObject().put("items", items).toString().toRequestBody("application/json".toMediaType()))
                 .build()
-            CloudSync.http.newCall(req).execute().use { r ->
+            CloudSync.ai.newCall(req).execute().use { r ->
                 if (!r.isSuccessful) null else org.json.JSONObject(r.body?.string().orEmpty()).optJSONArray("r")
             }
         }.getOrNull() ?: return false

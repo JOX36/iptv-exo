@@ -40,6 +40,12 @@ object CloudSync {
             .pingInterval(25, TimeUnit.SECONDS).build()
     }
 
+    /**
+     * Para las consultas a la IA (Gemini): mirar fotos o elegir de la guía puede tardar más de
+     * 20 s, sobre todo con varias imágenes. Con el tiempo corto se cortaba y salía "Sin conexión".
+     */
+    val ai: OkHttpClient by lazy { http.newBuilder().readTimeout(75, TimeUnit.SECONDS).writeTimeout(30, TimeUnit.SECONDS).build() }
+
     /** Huella de la cuenta (lo único que identifica al usuario en el servidor). Idéntica a Android. */
     fun accountId(acc: Account): String {
         val host = acc.host.trim().lowercase().removeSuffix("/")
