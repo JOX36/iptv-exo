@@ -19,11 +19,11 @@
     </LinearLayout>
 
     <LinearLayout android:id="@+id/w_resume" android:layout_width="match_parent" android:layout_height="0dp"
-        android:layout_weight="1" android:layout_marginTop="9dp" android:minHeight="56dp"
+        android:layout_weight="1" android:layout_marginTop="9dp" android:minHeight="72dp"
         android:background="@drawable/widget_card" android:gravity="center_vertical"
         android:orientation="horizontal" android:padding="9dp">
-        <ImageView android:id="@+id/w_poster" android:layout_width="56dp" android:layout_height="match_parent"
-            android:maxHeight="80dp" android:adjustViewBounds="true" android:scaleType="fitCenter" android:contentDescription="@null" />
+        <ImageView android:id="@+id/w_poster" android:layout_width="72dp" android:layout_height="match_parent"
+            android:maxHeight="104dp" android:adjustViewBounds="true" android:scaleType="fitCenter" android:contentDescription="@null" />
         <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
             android:layout_marginStart="11dp" android:orientation="vertical">
             <TextView android:id="@+id/w_label" android:layout_width="wrap_content" android:layout_height="wrap_content"
