@@ -135,8 +135,9 @@ object HomeWidget {
         val opts = runCatching { m.getAppWidgetOptions(id) }.getOrNull()
         // En vertical el alto real es el "máximo"; si el launcher no lo dice, se usa el mínimo
         val h = opts?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)?.takeIf { it > 0 }
-            ?: opts?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT) ?: 0
-        runCatching { m.updateAppWidget(id, build(ctx, large = h >= 230)) }
+            ?: opts?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)?.takeIf { it > 0 }
+        // Si el launcher no dice el alto, se usa el grande (es el tamaño con el que se agrega)
+        runCatching { m.updateAppWidget(id, build(ctx, large = h == null || h >= 200)) }
     }
 
     /** Imagen pequeña con esquinas redondeadas, guardada en el equipo (una vez). */
