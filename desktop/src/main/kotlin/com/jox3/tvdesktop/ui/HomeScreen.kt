@@ -126,6 +126,7 @@ fun HomeScreen(
         onSwitchServer(acc)
     }
     val serverCtx = remember(account.key, accounts) { ServerCtx(account, accounts, ::open) }
+    live.accounts = accounts   // para el respaldo automático (otra señal del canal en tus servidores)
 
     // Al entrar: lo pendiente de otro servidor, estado de los servidores y sus catálogos para buscar
     LaunchedEffect(account.key) {

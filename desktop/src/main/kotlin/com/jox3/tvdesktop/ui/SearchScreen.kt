@@ -92,9 +92,35 @@ fun SearchScreen(live: LiveController, onOpen: (ServerHub.Copy) -> Unit) {
         value = ServerHub.search(q, servers.account, idx, servers.all, only, includeOthers = searchAll)
     }
 
+    // Lo que midieron los demás equipos con las señales de los canales encontrados (para "Mejor opción")
+    val stabV by com.jox3.tvdesktop.player.Stability.version
+    LaunchedEffect(results) {
+        val sig = results?.channels.orEmpty().filter { it.copies.size > 1 }.flatMap { h -> h.copies.map { it.account to it.id } }
+        if (sig.isNotEmpty()) runCatching { com.jox3.tvdesktop.player.Stability.prefetch(sig) }
+    }
+
+    /**
+     * Canal con varias señales: arranca directo en la más estable ("Mejor opción", igual que Android).
+     * Si el canal también está en este servidor se abre aquí, pero con la señal del otro (sin
+     * cambiar todo el programa de servidor).
+     */
+    fun playBest(hit: ServerHub.Hit) {
+        val best = com.jox3.tvdesktop.player.Stability.best(hit.copies, servers.account) ?: return onOpen(hit.copies.first())
+        val here = hit.copies.firstOrNull { it.kind == "live" && it.account.key == servers.account.key &&
+            com.jox3.tvdesktop.player.Failover.identity(it.name) == com.jox3.tvdesktop.player.Failover.identity(best.name) }
+        if (best.account.key == servers.account.key || here == null) { onOpen(best); return }
+        com.jox3.tvdesktop.player.Failover.preset = here.id to
+            com.jox3.tvdesktop.player.Failover.Alt(best.account, best.id, best.name, best.tag)
+        onOpen(here)
+    }
+
     fun open(hit: ServerHub.Hit) {
         lib.addSearch(query)
-        if (hit.copies.size == 1) onOpen(hit.copies[0]) else choose = hit
+        when {
+            hit.copies.size == 1 -> onOpen(hit.copies[0])
+            hit.kind == "live" -> playBest(hit)
+            else -> choose = hit
+        }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -168,7 +194,7 @@ fun SearchScreen(live: LiveController, onOpen: (ServerHub.Copy) -> Unit) {
                     val r = results!!
                     if (r.channels.isNotEmpty()) {
                         item { SectionTitle("Canales", r.channels.size) }
-                        items(r.channels, key = { "c" + it.key }) { h -> ChannelHit(h, servers, epgV) { open(h) } }
+                        items(r.channels, key = { "c" + it.key }) { h -> ChannelHit(h, servers, epgV, stabV, onChoose = { lib.addSearch(query); choose = h }) { open(h) } }
                     }
                     if (r.movies.isNotEmpty()) {
                         item { SectionTitle("Películas", r.movies.size) }
@@ -193,15 +219,33 @@ fun SearchScreen(live: LiveController, onOpen: (ServerHub.Copy) -> Unit) {
                         .padding(20.dp)
                 ) {
                     Text(hit.name, color = Jx.Text, fontFamily = Exo2, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, maxLines = 2)
-                    Text("Está en ${hit.copies.size} lugares. ¿Cuál abres?", color = Jx.Muted, fontFamily = Exo2, fontSize = 13.sp)
+                    Text(if (hit.kind == "live") "${hit.copies.size} señales, de la más estable a la menos. ¿Cuál pones?"
+                        else "Está en ${hit.copies.size} lugares. ¿Cuál abres?", color = Jx.Muted, fontFamily = Exo2, fontSize = 13.sp)
                     Spacer(Modifier.height(12.dp))
-                    hit.copies.forEach { c ->
+                    val ordered = if (hit.kind != "live") hit.copies else {
+                        val r = com.jox3.tvdesktop.player.Stability.ranked(hit.copies, servers.account)
+                        r + hit.copies.filter { c -> r.none { it === c } }
+                    }
+                    ordered.forEachIndexed { i, c ->
                         val here = c.account.key == servers.account.key
-                        ListRow(false, onClick = { choose = null; onOpen(c) }) {
+                        ListRow(false, onClick = {
+                            choose = null
+                            // Canal de otro servidor que también está aquí: esa señal, sin cambiar de servidor
+                            val here = if (c.kind == "live" && c.account.key != servers.account.key) hit.copies.firstOrNull {
+                                it.account.key == servers.account.key &&
+                                    com.jox3.tvdesktop.player.Failover.identity(it.name) == com.jox3.tvdesktop.player.Failover.identity(c.name)
+                            } else null
+                            if (here != null) {
+                                com.jox3.tvdesktop.player.Failover.preset = here.id to com.jox3.tvdesktop.player.Failover.Alt(c.account, c.id, c.name, c.tag)
+                                onOpen(here)
+                            } else onOpen(c)
+                        }) {
                             Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Letter(ServerHub.letter(servers.all, c.account), here)
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
+                                    if (hit.kind == "live" && i == 0) Text("▶ Mejor opción", color = Jx.Accent, fontFamily = Exo2,
+                                        fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                                     Text(c.name, color = Jx.Text, fontFamily = Exo2, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(ServerHub.name(servers.all, c.account) + if (here) " (en uso)" else "", color = Jx.Faint, fontFamily = Exo2, fontSize = 12.sp)
                                     if (c.kind == "live") {
@@ -266,13 +310,24 @@ private fun SectionTitle(title: String, count: Int) {
 }
 
 @Composable
-private fun ChannelHit(h: ServerHub.Hit, servers: ServerCtx, epgVersion: Int, onClick: () -> Unit) {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun ChannelHit(h: ServerHub.Hit, servers: ServerCtx, epgVersion: Int, stabVersion: Int, onChoose: () -> Unit, onClick: () -> Unit) {
+    // La mejor señal, si no es la de este servidor ("▶ B · FHD")
+    val best = remember(h, stabVersion) { if (h.copies.size > 1) com.jox3.tvdesktop.player.Stability.best(h.copies, servers.account) else null }
+    val bestLabel = best?.let { b ->
+        val sameHere = b.account.key == servers.account.key
+        if (sameHere && h.copies.count { it.account.key == servers.account.key } < 2) null
+        else "▶ " + (if (sameHere) "" else ServerHub.letter(servers.all, b.account)) + (if (b.tag.isNotBlank()) (if (sameHere) "" else " · ") + b.tag else "")
+    }?.takeIf { it.length > 2 }
     // Lo que dan ahora: de la guía de este servidor; si no tiene, de otro ("B · título") o de internet
     val now by produceState("", h.key, epgVersion) {
         val (t, from) = ServerHub.nowForHit(h, servers.account)
         value = if (t.isEmpty()) "" else if (servers.all.size > 1 && from != null && from.key != servers.account.key)
             "${ServerHub.letter(servers.all, from)} · $t" else t
     }
+    androidx.compose.foundation.ContextMenuArea(items = {
+        if (h.copies.size > 1) listOf(androidx.compose.foundation.ContextMenuItem("Elegir señal…", onChoose)) else emptyList()
+    }) {
     ListRow(false, onClick) {
         Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             RemoteImage(h.image, h.name, Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)))
@@ -280,9 +335,11 @@ private fun ChannelHit(h: ServerHub.Hit, servers: ServerCtx, epgVersion: Int, on
             Column(Modifier.weight(1f)) {
                 Text(h.name, color = Jx.Text, fontFamily = Exo2, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (now.isNotEmpty()) Text("▶ $now", color = Jx.Accent, fontFamily = Exo2, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (bestLabel != null) Text("$bestLabel  ·  clic derecho: elegir otra", color = Jx.Gold, fontFamily = Exo2, fontSize = 11.sp, maxLines = 1)
             }
             ServerLetters(h, servers)
         }
+    }
     }
 }
 

@@ -225,6 +225,17 @@ fun PlayerView(
 private fun BoxScope.StatusLayer(live: LiveController, onExitVod: () -> Unit) {
     val player = live.player
     val small = live.mode != ViewMode.FULL
+    // Respaldo automático: buscando o cambiando de señal
+    val ls = live.liveStatus
+    if (ls != null && live.vod == null && player.state != PlayState.Playing) {
+        Column(Modifier.align(Alignment.Center).padding(20.dp).widthIn(max = 520.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator(color = Jx.Accent, modifier = Modifier.size(if (small) 28.dp else 44.dp), strokeWidth = 3.dp)
+            Spacer(Modifier.height(10.dp))
+            Text(ls, color = Jx.Text, fontFamily = Exo2, fontSize = if (small) 13.sp else 16.sp,
+                modifier = Modifier.background(Color(0x99000000), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 4.dp))
+        }
+        return
+    }
     when (val s = player.state) {
         PlayState.Ended -> live.vod?.let { v -> EndedCard(live, v, onExitVod, Modifier.align(Alignment.Center)) }
         PlayState.Idle -> if (live.current == null) Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -260,7 +271,7 @@ private fun BoxScope.StatusLayer(live: LiveController, onExitVod: () -> Unit) {
                     onExitVod()
                 }
                 GhostButton("Volver") { onExitVod() }
-            } else PillButton("Reintentar") { player.togglePause() }
+            } else PillButton("Reintentar") { if (live.vod == null && live.current != null) live.reloadLive() else player.togglePause() }
         }
         else -> {}
     }
@@ -293,6 +304,14 @@ private fun TopInfo(live: LiveController, now: Long, onExitVod: () -> Unit, modi
             Spacer(Modifier.width(14.dp))
             Text(ch.name, color = Jx.Text, fontFamily = Exo2, fontWeight = FontWeight.SemiBold, fontSize = 22.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        }
+        // Se está viendo una señal de respaldo
+        live.backup?.let { b ->
+            if (live.vod == null) {
+                val other = b.account.key != live.repo.api.account.key
+                Pill("⇄ Respaldo" + if (other) " · " + com.jox3.tvdesktop.data.ServerHub.letter(live.accounts, b.account) else "", Jx.Gold)
+                Spacer(Modifier.width(10.dp))
+            }
         }
         // Calidad del video que se está viendo ("1080p · Full HD")
         val w = live.player.videoWidth; val h = live.player.videoHeight

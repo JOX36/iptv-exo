@@ -232,6 +232,9 @@ class TvRepo(val api: XtreamApi, val library: LibraryStore) {
 
     @Volatile private var index: Index? = null
 
+    /** El catálogo para buscar, si ya está listo (no lo descarga). */
+    fun peekIndex(): Index? = index
+
     /**
      * El catálogo completo se arma UNA vez, en segundo plano y aparte de quien lo pidió (igual que
      * Android): si esa pantalla se cierra (p. ej. se pasa del Buscador a Películas), la descarga sigue

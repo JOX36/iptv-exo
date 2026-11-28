@@ -111,6 +111,42 @@ class VideoPlayer {
     private var bytes = ByteArray(0)
     private var info: ImageInfo? = null
 
+    /**
+     * Brillo (0–255) de una cuadrícula [w]×[h] del último cuadro, para el vigilante de señal
+     * (imagen negra o quieta). Lee unos pocos puntos: casi no gasta. null si aún no hay imagen.
+     */
+    fun lumaGrid(w: Int = 32, h: Int = 18): IntArray? {
+      return synchronized(bitmaps) {
+        val i = info ?: return null
+        val W = i.width; val H = i.height
+        if (frame == null || W <= 0 || H <= 0 || bytes.size < W * H * 4) return null
+        IntArray(w * h) { k ->
+            val x = ((k % w) * 2 + 1) * W / (2 * w)
+            val y = ((k / w) * 2 + 1) * H / (2 * h)
+            val o = (y * W + x) * 4   // BGRA
+            val b = bytes[o].toInt() and 0xff; val g = bytes[o + 1].toInt() and 0xff; val r = bytes[o + 2].toInt() and 0xff
+            (r * 299 + g * 587 + b * 114) / 1000
+        }
+      }
+    }
+
+    /** Foto JPEG del último cuadro, de [maxW] de ancho como máximo (para la IA). null si no hay imagen. */
+    fun snapshotJpeg(maxW: Int, quality: Int): ByteArray? {
+        val img = synchronized(bitmaps) {
+            val i = info ?: return null
+            if (frame == null || i.width <= 0 || bytes.size < i.width * i.height * 4) return null
+            // Copia propia de los píxeles: VLC puede seguir escribiendo en sus imágenes
+            org.jetbrains.skia.Image.makeRaster(i, bytes.copyOf(i.width * i.height * 4), i.width * 4)
+        }
+        return try {
+            val w = minOf(maxW, img.width)
+            val h = (img.height.toLong() * w / img.width).toInt().coerceAtLeast(1)
+            val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(w, h)
+            surface.canvas.drawImageRect(img, org.jetbrains.skia.Rect.makeWH(w.toFloat(), h.toFloat()))
+            surface.makeImageSnapshot().encodeToData(org.jetbrains.skia.EncodedImageFormat.JPEG, quality)?.bytes
+        } catch (e: Throwable) { null } finally { img.close() }
+    }
+
     init {
         val player = mp
         if (player != null) {
