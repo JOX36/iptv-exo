@@ -90,6 +90,31 @@ object HomeWidget {
             saveImage(app, c.image, 96, 96, 18f)
         }
         o.put("channels", arr)
+        // Lo próximo (diseño grande): tu siguiente aviso o, si no hay, lo primero de "Más tarde hoy"
+        runCatching {
+            val nowS = now0 / 1000
+            val Td = com.jox3.iptvexo.tv.data.Today
+            Td.loadAlerts(app)
+            val alert = if (Td.alerts.isEmpty() || !ExternalEpg.isReady()) null
+                else ExternalEpg.findPrograms(Td.alerts.toList(), nowS, nowS + 12 * 3600, 6).filter { it.second.stop > nowS }.minByOrNull { it.second.start }
+            val next: JSONObject? = if (alert != null) {
+                val (chan, prog) = alert
+                Td.channelFor(app, repo, chan)?.let { ch ->
+                    JSONObject().put("alert", true).put("title", prog.title).put("start", prog.start * 1000).put("stop", prog.stop * 1000)
+                        .put("where", ExternalEpg.displayName(chan))
+                        .put("link", GoogleTv.link(acc, SavedItem("live", ch.id, ch.name, ch.logo, categoryId = ch.categoryId)).toString())
+                }
+            } else Td.picks.value.firstOrNull { !it.liveNow }?.let { p ->
+                // La mejor señal puede ser de otro servidor: el enlace va a ese
+                val a = p.alt
+                val item = if (a != null) SavedItem("live", a.id, a.name, p.channel.logo, categoryId = p.channel.categoryId)
+                    else SavedItem("live", p.channel.id, p.channel.name, p.channel.logo, categoryId = p.channel.categoryId)
+                JSONObject().put("alert", false).put("title", p.title).put("start", p.start * 1000).put("stop", p.stop * 1000)
+                    .put("where", p.guide + (if (p.serverLabel.isNotBlank()) " · " + p.serverLabel else ""))
+                    .put("link", GoogleTv.link(a?.account ?: acc, item).toString())
+            }
+            if (next != null) o.put("next", next)
+        }
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("data", o.toString()).apply()
         updateAll(app)
     }
@@ -102,7 +127,16 @@ object HomeWidget {
     fun updateAll(ctx: Context) {
         val m = AppWidgetManager.getInstance(ctx)
         val ids = m.getAppWidgetIds(ComponentName(ctx, HomeWidgetProvider::class.java))
-        if (ids.isNotEmpty()) ids.forEach { m.updateAppWidget(it, build(ctx)) }
+        ids.forEach { update(ctx, m, it) }
+    }
+
+    /** Dibuja un widget con el diseño que le toca por su tamaño (grande desde unos 4×3). */
+    fun update(ctx: Context, m: AppWidgetManager, id: Int) {
+        val opts = runCatching { m.getAppWidgetOptions(id) }.getOrNull()
+        // En vertical el alto real es el "máximo"; si el launcher no lo dice, se usa el mínimo
+        val h = opts?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)?.takeIf { it > 0 }
+            ?: opts?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT) ?: 0
+        runCatching { m.updateAppWidget(id, build(ctx, large = h >= 230)) }
     }
 
     /** Imagen pequeña con esquinas redondeadas, guardada en el equipo (una vez). */
@@ -150,11 +184,12 @@ object HomeWidget {
         return ""
     }
     private val NOW_IDS = intArrayOf(R.id.w_now0, R.id.w_now1, R.id.w_now2, R.id.w_now3)
+    private val NAME_IDS = intArrayOf(R.id.w_name0, R.id.w_name1, R.id.w_name2, R.id.w_name3)
     private val LOGO_IDS = intArrayOf(R.id.w_logo0, R.id.w_logo1, R.id.w_logo2, R.id.w_logo3)
     private val CH_IDS = intArrayOf(R.id.w_ch0, R.id.w_ch1, R.id.w_ch2, R.id.w_ch3)
 
-    fun build(ctx: Context): RemoteViews {
-        val v = RemoteViews(ctx.packageName, R.layout.widget_home)
+    fun build(ctx: Context, large: Boolean = false): RemoteViews {
+        val v = RemoteViews(ctx.packageName, if (large) R.layout.widget_home_large else R.layout.widget_home)
         val data = runCatching { JSONObject(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("data", "{}")!!) }.getOrDefault(JSONObject())
         v.setOnClickPendingIntent(R.id.w_root, tap(ctx, 0, null))
         v.setTextViewText(R.id.w_profile, data.optString("profile"))
@@ -188,19 +223,49 @@ object HomeWidget {
             val c = chans.optJSONObject(i)
             if (c == null) { v.setViewVisibility(CH_IDS[i], View.INVISIBLE); continue }
             v.setViewVisibility(CH_IDS[i], View.VISIBLE)
-            // Debajo del logo: lo que dan ahora (con la hora del celular) o, sin guía, el nombre del canal
-            v.setTextViewText(NOW_IDS[i], nowOf(c.optJSONArray("progs"), now).ifBlank { c.optString("name") })
+            val nowT = nowOf(c.optJSONArray("progs"), now)
+            if (large) {
+                // Grande: nombre y, debajo, lo que dan ahora (en dos líneas)
+                v.setTextViewText(NAME_IDS[i], c.optString("name"))
+                v.setTextViewText(NOW_IDS[i], nowT.ifBlank { "Sin guía" })
+                v.setTextColor(NOW_IDS[i], if (nowT.isNotBlank() && SPORT.containsMatchIn(nowT)) 0xFFFF6B6B.toInt() else 0xFF8A97AA.toInt())
+            } else {
+                // Compacto: lo que dan ahora (con la hora del celular) o, sin guía, el nombre del canal
+                v.setTextViewText(NOW_IDS[i], nowT.ifBlank { c.optString("name") })
+            }
             image(ctx, c.optString("logo"))?.let { v.setImageViewBitmap(LOGO_IDS[i], it) }
                 ?: v.setImageViewResource(LOGO_IDS[i], R.drawable.ic_launcher)
             v.setOnClickPendingIntent(CH_IDS[i], tap(ctx, 10 + i, c.optString("link")))
         }
+        if (large) {
+            val n = data.optJSONObject("next")
+            // Lo próximo: solo si todavía no terminó
+            if (n != null && n.optLong("stop") > now) {
+                v.setViewVisibility(R.id.w_next, View.VISIBLE)
+                v.setTextViewText(R.id.w_next_icon, if (n.optBoolean("alert")) "🔔" else "✨")
+                v.setTextViewText(R.id.w_next_title, n.optString("title"))
+                val start = n.optLong("start")
+                val whenTxt = if (start <= now) "EN VIVO" else "Hoy " +
+                    java.text.SimpleDateFormat("h:mm a", java.util.Locale("es")).format(java.util.Date(start))
+                v.setTextViewText(R.id.w_next_sub, whenTxt + " · " + n.optString("where"))
+                v.setOnClickPendingIntent(R.id.w_next, tap(ctx, 20, n.optString("link")))
+            } else v.setViewVisibility(R.id.w_next, View.GONE)
+        }
         return v
     }
+
+    /** Partidos y eventos deportivos (se pintan en rojo en el diseño grande). */
+    private val SPORT = Regex("(?i)\\bvs\\.?\\b| v | - .* - |f[uú]tbol|liga|copa|nba|nfl|ufc|boxeo")
 }
 
 /** El widget en la pantalla de inicio: se dibuja con lo que dejó la app (cada 30 min o al cambiar). */
 class HomeWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        ids.forEach { manager.updateAppWidget(it, HomeWidget.build(context)) }
+        ids.forEach { HomeWidget.update(context, manager, it) }
+    }
+
+    /** Se cambió el tamaño: compacto (4×2) o grande (4×3 o más). */
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, newOptions: android.os.Bundle) {
+        HomeWidget.update(context, manager, id)
     }
 }
