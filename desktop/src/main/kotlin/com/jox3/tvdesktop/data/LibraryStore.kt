@@ -44,6 +44,8 @@ class LibraryStore(
     private val progress = LinkedHashMap<String, Resume>()
     /** Búsquedas recientes, la más nueva primero (como en Android). */
     val searchHistory = mutableStateListOf<String>()
+    /** Búsquedas que había guardadas con el servidor (versiones anteriores): se suman al historial del perfil. */
+    private var oldSearches: List<String> = emptyList()
 
     // ── Estado de la sincronización ──
     /** "lista|tipo:id" → cambio pendiente de subir ({list, item, ts, deleted, data}). */
@@ -70,7 +72,8 @@ class LibraryStore(
         SafeFile.read(file) { JSONObject(it) }?.let { o ->
             favorites.addAll(load(o.optJSONArray("fav")))
             recentChannels.addAll(load(o.optJSONArray("recent")))
-            o.optJSONArray("search")?.let { a -> for (i in 0 until a.length()) a.optString(i).takeIf { it.isNotBlank() }?.let { searchHistory.add(it) } }
+            // Las búsquedas ahora son de la persona (perfil), no del servidor: lo viejo se suma una vez
+            o.optJSONArray("search")?.let { a -> oldSearches = (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }
             o.optJSONArray("progress")?.let { arr ->
                 for (i in 0 until arr.length()) {
                     val p = arr.optJSONObject(i) ?: continue
@@ -136,22 +139,40 @@ class LibraryStore(
 
     // ═══ Búsquedas ═══
 
+    init {
+        val saved = searches.string("p.$profileId")?.let { runCatching { JSONArray(it) }.getOrNull() }
+        if (saved != null) for (i in 0 until saved.length()) saved.optString(i).takeIf { it.isNotBlank() }?.let { searchHistory.add(it) }
+        if (oldSearches.isNotEmpty()) {
+            oldSearches.forEach { s -> if (searchHistory.none { it.equals(s, true) }) searchHistory.add(s) }
+            while (searchHistory.size > 15) searchHistory.removeAt(searchHistory.size - 1)
+            saveSearches()
+        }
+    }
+
     /**
      * Guarda una búsqueda. Mientras se escribe no se guardan los pedazos:
      * "los" → "los simps" → "los simpson" deja solo "los simpson".
      */
     fun addSearch(query: String) {
-        val q = query.trim()
+        val q = query.trim().replace(Regex("\\s+"), " ")
         if (q.length < 2) return
-        if (searchHistory.any { it.length > q.length && it.startsWith(q, ignoreCase = true) }) return
-        searchHistory.removeAll { q.startsWith(it, ignoreCase = true) }
+        val now = System.currentTimeMillis()
+        fun recent(s: String) = now - (searchAddedAt[s.lowercase()] ?: 0L) < 120_000
+        // Solo se reemplazan los pedazos guardados hace menos de 2 minutos: una búsqueda vieja
+        // que empieza igual ("caracol tv") no impide guardar la nueva ("caracol"). Igual que Android.
+        if (searchHistory.any { it.length > q.length && it.startsWith(q, true) && recent(it) }) return
+        searchHistory.removeAll { it.equals(q, true) || (q.startsWith(it, true) && recent(it)) }
         searchHistory.add(0, q)
-        while (searchHistory.size > 12) searchHistory.removeAt(searchHistory.size - 1)
-        save()
+        searchAddedAt[q.lowercase()] = now
+        while (searchHistory.size > 15) searchHistory.removeAt(searchHistory.size - 1)
+        saveSearches()
     }
 
-    fun removeSearch(query: String) { searchHistory.remove(query); save() }
-    fun clearSearches() { searchHistory.clear(); save() }
+    fun removeSearch(query: String) { searchHistory.remove(query); saveSearches() }
+    fun clearSearches() { searchHistory.clear(); saveSearches() }
+
+    /** Búsquedas de la persona: el mismo historial en todos los servidores. */
+    private fun saveSearches() = searches.put("p.$profileId", JSONArray(searchHistory.toList()))
 
     // ═══ Favoritos y recientes ═══
 
@@ -325,7 +346,6 @@ class LibraryStore(
             .put("version", 2)
             .put("fav", JSONArray().apply { favorites.forEach { put(toJson(it)) } })
             .put("recent", JSONArray().apply { recentChannels.forEach { put(toJson(it)) } })
-            .put("search", JSONArray(searchHistory.toList()))
             .put("progress", JSONArray().apply {
                 progress.values.forEach { r ->
                     put(JSONObject().put("item", toJson(r.item)).put("pos", r.position).put("dur", r.duration).put("ts", r.ts))
@@ -381,3 +401,8 @@ class LibraryStore(
             keyHash(accountKey) + (if (profileId == PROFILE_MAIN) "" else "-$profileId") + ".json"
     }
 }
+
+/** Historial de búsqueda por perfil (compartido entre servidores). */
+private val searches = com.jox3.tvdesktop.core.JsonPrefs("busquedas.json")
+/** Cuándo se guardó cada búsqueda en esta sesión (para no guardar los pedazos al escribir). */
+private val searchAddedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()

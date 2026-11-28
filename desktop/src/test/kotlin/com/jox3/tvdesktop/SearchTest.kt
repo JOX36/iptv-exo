@@ -63,6 +63,7 @@ class SearchTest {
 
     @Test fun historialSinPedazos() {
         val lib = LibraryStore(a, dir = TestDirs.fresh("search"))
+        lib.clearSearches()
         lib.addSearch("los"); lib.addSearch("los simps"); lib.addSearch("los simpson")
         assertEquals(listOf("los simpson"), lib.searchHistory.toList())
         lib.addSearch("x") // muy corta: no se guarda

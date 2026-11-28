@@ -190,13 +190,22 @@ object ServerHub {
             scope.launch {
                 val built = queueLock.withLock {
                     if (hasIndex(acc)) return@withLock null
+                    // Primero lo guardado en el equipo (al instante); si es viejo se publica mientras llega lo nuevo
+                    val age = CatalogCache.age(acc)
+                    val saved = if (age != null && age < CatalogCache.MAX_AGE) CatalogCache.load(acc) else null
+                    if (saved != null && (age ?: Long.MAX_VALUE) < CatalogCache.REFRESH_AGE) return@withLock saved
+                    if (saved != null) {
+                        synchronized(indexes) { indexes[acc.key] = saved }
+                        withContext(Dispatchers.Main) { indexVersion.intValue++ }
+                    }
                     val api = XtreamApi(acc)
                     runCatching {
                         // Uno detrás de otro: así nunca hay dos listas grandes llegando a la vez
                         val ch = runCatching { api.channels() }.getOrDefault(emptyList())
                         val mv = runCatching { api.movies() }.getOrDefault(emptyList())
                         val sr = runCatching { api.series() }.getOrDefault(emptyList())
-                        withContext(Dispatchers.Default) { TvRepo.Index(ch, mv, sr) }
+                        if (ch.isEmpty() && mv.isEmpty() && sr.isEmpty()) return@runCatching saved   // sin internet: lo guardado
+                        withContext(Dispatchers.Default) { TvRepo.Index(ch, mv, sr) }.also { CatalogCache.save(acc, it) }
                     }.getOrNull()
                 }
                 synchronized(indexes) { if (built != null) indexes[acc.key] = built }
@@ -211,7 +220,7 @@ object ServerHub {
     fun hasIndex(acc: Account) = synchronized(indexes) { indexes.containsKey(acc.key) }
 
     /** Olvida el catálogo de un servidor (al borrarlo). */
-    fun forget(acc: Account) { synchronized(indexes) { indexes.remove(acc.key) }; status.remove(acc.key) }
+    fun forget(acc: Account) { synchronized(indexes) { indexes.remove(acc.key) }; status.remove(acc.key); CatalogCache.forget(acc) }
 
     /**
      * Busca en el servidor actual (su índice) y en los otros ya cargados, y junta los

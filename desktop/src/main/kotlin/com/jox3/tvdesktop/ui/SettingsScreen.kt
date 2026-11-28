@@ -156,6 +156,8 @@ fun SettingsScreen(live: LiveController, version: String) {
                     ToggleRow("Buscar en todos los servidores", "El buscador incluye tus otros servidores guardados.", all) {
                         all = it; ServerHub.setSearchAll(it)
                     }
+                    Toggle("search.ai", true, "Búsqueda con IA",
+                        "Frases completas como \"pon el partido de Millonarios\" o \"películas de acción con Stallone\". Las búsquedas cortas siguen igual de rápidas; si la IA no responde, ves la búsqueda normal.")
                     Text("Los servidores y su estado están en Cuenta (arriba a la derecha).", color = Jx.Faint, fontFamily = Exo2, fontSize = 12.sp)
                 }
 
