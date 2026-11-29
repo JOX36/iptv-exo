@@ -54,7 +54,7 @@
         android:text="@string/widget_empty" android:textColor="#FF8A97AA" android:textSize="12sp" android:visibility="gone" />
 
     <!-- El alto que sobre queda aquí: nada se corta, y si falta espacio se achica esto primero -->
-    <View android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:minHeight="4dp" />
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:minHeight="4dp" />
 
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp"
         android:includeFontPadding="false" android:text="@string/widget_channels" android:textColor="#FF8A97AA" android:textSize="11sp" />
