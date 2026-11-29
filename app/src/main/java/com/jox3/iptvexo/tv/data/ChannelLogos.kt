@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.jox3.iptvexo.NetClient
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.MediaType.Companion.toMediaType
@@ -67,6 +68,9 @@ object ChannelLogos {
     /** El logo de reemplazo para un enlace que no cargó ("" si no hay). */
     fun altFor(url: String): String = if (url.isBlank()) "" else alt[url].orEmpty()
 
+    /** Para una imagen que no cargó: el reemplazo de su enlace o, si no hay, el logo encontrado por el nombre. */
+    fun altFor(url: String, title: String): String = altFor(url).ifEmpty { known(title) }
+
     /** Para favoritos y recientes guardados: su imagen (con reemplazo si se rompe) o el logo encontrado por nombre. */
     fun logoFor(image: String, name: String): String {
         if (image.isBlank()) return known(name)
@@ -81,9 +85,9 @@ object ChannelLogos {
      */
     suspend fun fill(list: List<Channel>): List<Channel> {
         if (prefs == null || list.isEmpty()) return list
-        val need = list.map { key(it.name) }.filter { it.length >= 2 }
-        val ask = need.flatMap { listOfNotNull(it, base(it)) }.distinct().filter { cached(it) == null }
-        if (ask.isNotEmpty()) withTimeoutOrNull(2_500) { fetch(ask) }
+        val ask = missing(list.map { it.name })
+        // Lo que no alcance en 2,5 s (listas enormes, como el catálogo completo) sigue en segundo plano
+        if (ask.isNotEmpty() && withTimeoutOrNull(2_500) { fetch(ask) } == null) warm(list.map { it.name })
         return list.map { c ->
             val found = known(c.name)
             when {
@@ -106,6 +110,17 @@ object ChannelLogos {
             else chain.proceed(r)
         }
         .build()
+
+    private fun missing(names: List<String>): List<String> =
+        names.map { key(it) }.filter { it.length >= 2 }.flatMap { listOfNotNull(it, base(it)) }.distinct().filter { cached(it) == null }
+
+    private val bg = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+
+    /** Busca en segundo plano los logos de estos canales (p. ej. el catálogo guardado de la búsqueda). */
+    fun warm(names: List<String>) {
+        if (prefs == null) return
+        bg.launch { val ask = missing(names); if (ask.isNotEmpty()) fetch(ask) }
+    }
 
     private suspend fun fetch(keys: List<String>) = withContext(Dispatchers.IO) {
         keys.chunked(300).forEach { part ->

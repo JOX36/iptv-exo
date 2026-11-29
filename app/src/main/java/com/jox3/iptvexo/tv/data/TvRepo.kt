@@ -258,6 +258,8 @@ class TvRepo(private val context: android.content.Context, val api: XtreamApi, v
                 // Primero lo guardado en el equipo (al instante); si es de hace más de 6 h, se renueva aparte
                 CatalogCache.load(context, api.account)?.let { saved ->
                     index = saved
+                    // Logos de reemplazo para los canales del catálogo guardado (por si sus enlaces están rotos)
+                    ChannelLogos.warm(saved.channels.map { it.name })
                     if ((CatalogCache.age(context, api.account) ?: Long.MAX_VALUE) > CatalogCache.REFRESH_AGE) indexScope.launch { download(save = true) }
                     return@async saved
                 }

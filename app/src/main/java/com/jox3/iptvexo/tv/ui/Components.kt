@@ -134,7 +134,7 @@ fun RemoteImage(
         }
     }
     // Logo de canal roto: el que se encontró por el nombre (ChannelLogos)
-    val chAlt = if (failed) com.jox3.iptvexo.tv.data.ChannelLogos.altFor(url) else ""
+    val chAlt = if (failed && !tmdbFallback) com.jox3.iptvexo.tv.data.ChannelLogos.altFor(url, title) else ""
     val shown = when {
         (url.isBlank() || failed) && alt.isNotBlank() -> alt
         failed && chAlt.isNotBlank() -> chAlt
