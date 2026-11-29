@@ -54,6 +54,8 @@ class SkipVision(context: Context, private val skip: SkipDetector) {
     private var darkRun = 0
     /** Se reportó "la intro está mal": preguntar a la IA cuando haya fotos hasta un poco después (ms del video). */
     private var fixAt = -1L
+    /** Ya se preguntó a los 4 min (si no la encontró, se vuelve a preguntar al final de la ventana). */
+    private var earlyDone = false
     private var lastPos = 0L
 
     init {
@@ -74,12 +76,16 @@ class SkipVision(context: Context, private val skip: SkipDetector) {
         val fixing = fixAt >= 0
         val needIntro = !introAsked && (fixing || (st.intro == null && !st.introOff && !asked(ep, "intro")))
         val needCredits = st.creditsAt <= 0 && !st.creditsOff && creditsCalls < MAX_CREDIT_CALLS && !asked(ep, "credits")
-        val askIntroNow = needIntro && (pos >= introWin || (fixing && pos >= fixAt))
+        val early = !earlyDone && pos >= minOf(EARLY_ASK_MS, introWin)
+        val askIntroNow = needIntro && (pos >= introWin || early || (fixing && pos >= fixAt))
         when {
             askIntroNow -> {
+                val first = !earlyDone && pos < introWin && !fixing
+                earlyDone = true
                 introAsked = true
                 val shots = clean(introShots)
-                if (shots.size >= 15 && shots.last().ms - shots.first().ms >= 60_000) askIntro(ep, shots, force = fixing)
+                if (shots.size >= 15 && shots.last().ms - shots.first().ms >= 60_000) askIntro(ep, shots, force = fixing, retry = first)
+                else if (first) introAsked = false
                 fixAt = -1
             }
             // Las fotos del comienzo se toman siempre (aunque ya se conozca la intro): si se reporta mal, la IA la corrige
@@ -101,7 +107,7 @@ class SkipVision(context: Context, private val skip: SkipDetector) {
         epId = ep; name = seriesName
         introShots.forEach { it.bmp.recycle() }; introShots.clear()
         creditShots.forEach { it.bmp.recycle() }; creditShots.clear()
-        introAsked = false; creditsCalls = 0; creditsAskedUpTo = 0; darkRun = 0; lastGrab = 0L; fixAt = -1
+        introAsked = false; creditsCalls = 0; creditsAskedUpTo = 0; darkRun = 0; lastGrab = 0L; fixAt = -1; earlyDone = false
     }
 
     private fun grab(w: Int, h: Int, then: (Bitmap) -> Unit) {
@@ -130,7 +136,7 @@ class SkipVision(context: Context, private val skip: SkipDetector) {
         return dark >= 0.55f && bright in 0.003f..0.2f
     }
 
-    private fun askIntro(ep: String, shots: List<Shot>, force: Boolean = false) {
+    private fun askIntro(ep: String, shots: List<Shot>, force: Boolean = false, retry: Boolean = false) {
         if (!takeQuota()) return
         asking = true
         val series = name
@@ -141,10 +147,15 @@ class SkipVision(context: Context, private val skip: SkipDetector) {
             }
             asking = false
             if (ep != epId) return@launch
-            markAsked(ep, "intro")
             val from = r?.optInt("from", -1) ?: -1
             val to = r?.optInt("to", -1) ?: -1
-            if (r?.optBoolean("sure") != true || from < 1 || to <= from || to > shots.size) return@launch
+            // La intro llega hasta la última foto: puede seguir después (se pregunta otra vez más adelante)
+            val cut = to == shots.size
+            if (r?.optBoolean("sure") != true || from < 1 || to <= from || to > shots.size || cut) {
+                if (retry) introAsked = false else markAsked(ep, "intro")
+                return@launch
+            }
+            markAsked(ep, "intro")
             val start = (shots[from - 1].ms - 1_000).coerceAtLeast(0)
             val end = shots[to - 1].ms + 1_000
             if (end - start !in 12_000L..SkipDetector.MAX_INTRO_MS) return@launch
@@ -235,6 +246,7 @@ class SkipVision(context: Context, private val skip: SkipDetector) {
         const val INTRO_WIN_MS = 480_000L    // la IA busca la intro en los primeros 8 min
         const val CREDITS_WIN_MS = 360_000L  // y los créditos en los últimos 6 min
         const val MAX_CREDIT_CALLS = 4
+        const val EARLY_ASK_MS = 240_000L    // primera pregunta por la intro a los 4 min
         const val DAILY_MAX = 40             // preguntas a la IA por equipo al día (intro + créditos)
         const val SMALL_W = 192; const val SMALL_H = 108
         const val CREDIT_W = 192; const val CREDIT_H = 108

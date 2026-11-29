@@ -337,7 +337,8 @@ class SkipDetector(context: Context) {
             analyzeIntro(ep)
         }
         // 3) La intro ya se conoce (por la IA o la plantilla): afinar sus bordes al segundo con el audio
-        if (!ep.triedRefine && ep.res.hasIntro && !ep.badIntro && nowMs >= introWindowMs()) {
+        // (apenas pasa la intro: no hace falta esperar al final de la ventana de 10 min)
+        if (!ep.triedRefine && ep.res.hasIntro && !ep.badIntro && nowMs >= minOf(introWindowMs(), ep.res.introEnd + 35_000)) {
             ep.triedRefine = true
             refineIntro(ep)
         }
@@ -399,7 +400,7 @@ class SkipDetector(context: Context) {
      * botón sale ~4 s después de que empieza la intro.
      */
     private fun refineIntro(ep: Ep, d: Long = durMs) {
-        val win = AudioPrint.frames(introWindowMs(d))
+        val win = AudioPrint.frames(minOf(introWindowMs(d), ep.res.introEnd + 35_000))
         if (ep.phases[0].coverage(0, win) < 0.5f) return
         val mine = Array(4) { ep.phases[it].slice(0, win) }
         val others = candidates(ep, "intro")
@@ -440,6 +441,7 @@ class SkipDetector(context: Context) {
         if (!ep.heard || d <= 0) return
         val nowMs = AudioPrint.msOf(ep.latest[0])
         if (!ep.triedIntro && !ep.res.hasIntro && !ep.badIntro && nowMs >= introWindowMs(d)) { ep.triedIntro = true; analyzeIntro(ep, d) }
+        if (!ep.triedRefine && ep.res.hasIntro && !ep.badIntro && nowMs >= minOf(introWindowMs(d), ep.res.introEnd + 35_000)) { ep.triedRefine = true; refineIntro(ep, d) }
         if (ep.triedCredits || ep.res.hasCredits || ep.badCredits || nowMs < d - 20_000) return
         ep.triedCredits = true
         val from = AudioPrint.frameOf(d - creditsWindowMs(d))
