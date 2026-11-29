@@ -18,12 +18,12 @@
             android:textColor="#FF8A97AA" android:textSize="11sp" />
     </LinearLayout>
 
-    <LinearLayout android:id="@+id/w_resume" android:layout_width="match_parent" android:layout_height="0dp"
-        android:layout_weight="1" android:layout_marginTop="9dp" android:minHeight="72dp"
+    <LinearLayout android:id="@+id/w_resume" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="9dp"
         android:background="@drawable/widget_card" android:gravity="center_vertical"
         android:orientation="horizontal" android:padding="9dp">
-        <ImageView android:id="@+id/w_poster" android:layout_width="72dp" android:layout_height="match_parent"
-            android:maxHeight="104dp" android:adjustViewBounds="true" android:scaleType="fitCenter" android:contentDescription="@null" />
+        <ImageView android:id="@+id/w_poster" android:layout_width="60dp" android:layout_height="72dp"
+            android:scaleType="fitCenter" android:contentDescription="@null" />
         <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
             android:layout_marginStart="11dp" android:orientation="vertical">
             <TextView android:id="@+id/w_label" android:layout_width="wrap_content" android:layout_height="wrap_content"
@@ -33,7 +33,7 @@
                 android:includeFontPadding="false" android:layout_marginTop="1dp"
                 android:singleLine="true" android:ellipsize="marquee" android:marqueeRepeatLimit="marquee_forever"
                 android:scrollHorizontally="true" android:focusable="true" android:focusableInTouchMode="true"
-                android:textColor="#FFE8EDF5" android:textSize="15sp" android:textStyle="bold">
+                android:textColor="#FFE8EDF5" android:textSize="14sp" android:textStyle="bold">
                 <requestFocus />
             </TextView>
             <TextView android:id="@+id/w_sub" android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -48,12 +48,15 @@
             android:src="@drawable/ic_play" android:contentDescription="@string/widget_continue" />
     </LinearLayout>
 
-    <TextView android:id="@+id/w_empty" android:layout_width="match_parent" android:layout_height="0dp"
-        android:layout_weight="1" android:layout_marginTop="9dp" android:background="@drawable/widget_card"
+    <TextView android:id="@+id/w_empty" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:minHeight="56dp" android:layout_marginTop="9dp" android:background="@drawable/widget_card"
         android:gravity="center_vertical" android:maxLines="2" android:ellipsize="end" android:paddingStart="12dp" android:paddingEnd="12dp"
         android:text="@string/widget_empty" android:textColor="#FF8A97AA" android:textSize="12sp" android:visibility="gone" />
 
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10dp"
+    <!-- El alto que sobre queda aquí: nada se corta, y si falta espacio se achica esto primero -->
+    <View android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:minHeight="4dp" />
+
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp"
         android:includeFontPadding="false" android:text="@string/widget_channels" android:textColor="#FF8A97AA" android:textSize="11sp" />
     <LinearLayout android:id="@+id/w_channels" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="6dp" android:orientation="horizontal">
