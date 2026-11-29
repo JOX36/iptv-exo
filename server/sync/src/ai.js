@@ -509,6 +509,9 @@ Encuentra la INTRO (secuencia de apertura): el tramo con el título o logo de la
 un montaje de imágenes con los nombres del reparto o del creador sobre las imágenes.
 NO es la intro: la escena que va antes (cold open), un "Anteriormente en…", logos de estudio o de la cadena
 de pocos segundos, ni una escena normal con un letrero. Si la serie no tiene intro o no la ves clara, -1.
+La intro EMPIEZA con la primera imagen de la secuencia de apertura (cuando arranca su montaje y su
+canción), aunque el título de la serie aparezca más adelante: no la recortes. TERMINA en la última imagen
+del montaje, antes de que vuelva el capítulo (o una cortinilla con el título del episodio).
 "from" = número de la PRIMERA foto de la intro y "to" = número de la ÚLTIMA foto de la intro.
 Responde SOLO con JSON: {"from": n o -1, "to": n o -1, "sure": true|false, "why": "frase corta"}`;
 

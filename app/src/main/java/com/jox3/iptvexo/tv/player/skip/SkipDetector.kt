@@ -95,6 +95,8 @@ class SkipDetector(context: Context) {
         var badCredits = false
         var triedIntro = false
         var triedCredits = false
+        /** Ya se afinaron los bordes de la intro comparando con otros capítulos. */
+        var triedRefine = false
         var lastCheckFrame = -1
         var heard = false
         /** La intro se reconoció en vivo con una plantilla: se sigue afinando dónde termina. */
@@ -334,6 +336,11 @@ class SkipDetector(context: Context) {
             ep.triedIntro = true
             analyzeIntro(ep)
         }
+        // 3) La intro ya se conoce (por la IA o la plantilla): afinar sus bordes al segundo con el audio
+        if (!ep.triedRefine && ep.res.hasIntro && !ep.badIntro && nowMs >= introWindowMs()) {
+            ep.triedRefine = true
+            refineIntro(ep)
+        }
     }
 
     /** Busca los últimos ~4 s en las plantillas; devuelve (inicio, fin) en ms del video. */
@@ -382,6 +389,50 @@ class SkipDetector(context: Context) {
         // Su huella también queda para comparar (más variedad = se aprende mejor)
         sharePrint(ep, "intro", 0, mine[0], d)
         publish(ep, "Intro aprendida: desde el próximo capítulo aparece «Saltar intro»")
+    }
+
+    /**
+     * La IA ve fotos cada 4 s y a veces marca el comienzo tarde (cuando aparece el título, no cuando
+     * empieza la canción). El audio es exacto: si en otro capítulo la misma música empieza antes (o
+     * termina después), la intro se estira hasta ahí, nunca más de 90 s hacia atrás ni 30 s hacia
+     * adelante, y solo si contiene casi toda la intro que ya se conocía. Con la plantilla nueva, el
+     * botón sale ~4 s después de que empieza la intro.
+     */
+    private fun refineIntro(ep: Ep, d: Long = durMs) {
+        val win = AudioPrint.frames(introWindowMs(d))
+        if (ep.phases[0].coverage(0, win) < 0.5f) return
+        val mine = Array(4) { ep.phases[it].slice(0, win) }
+        val others = candidates(ep, "intro")
+        // Esta huella queda para afinar los próximos capítulos
+        sharePrint(ep, "intro", 0, mine[0], d)
+        val s0 = ep.res.introStart; val e0 = ep.res.introEnd
+        // Cada capítulo por separado (uno raro, como el primero de la serie, no tapa a los demás): el tramo válido más largo
+        var best: Triple<SkipMatch.Segment, Int, PrintRec>? = null
+        for (o in others.take(4)) for (p in intArrayOf(0, 2)) {
+            val seg = SkipMatch.common(mine[p], o.fp, AudioPrint.frames(MIN_LEN_MS), AudioPrint.frames(MAX_INTRO_MS)) ?: continue
+            val ns = ((seg.aStart + p / 4.0) * AudioPrint.HOP_MS).toLong()
+            val ne = ((seg.aEnd + p / 4.0) * AudioPrint.HOP_MS).toLong()
+            val overlap = minOf(e0, ne) - maxOf(s0, ns)
+            val ok = overlap >= (e0 - s0) * 0.7 && ns >= s0 - 90_000 && ne <= e0 + 30_000 && ne >= e0 - 10_000 &&
+                ne - ns in MIN_LEN_MS..MAX_INTRO_MS
+            if (ok && (best == null || seg.length > best!!.first.length)) best = Triple(seg, p, o)
+            break
+        }
+        val (seg, p, other) = best ?: return
+        val ns = ((seg.aStart + p / 4.0) * AudioPrint.HOP_MS).toLong()
+        val ne = ((seg.aEnd + p / 4.0) * AudioPrint.HOP_MS).toLong()
+        if (kotlin.math.abs(ns - s0) < 1_500 && kotlin.math.abs(ne - e0) < 1_500) return
+        Log.i("JOX3", "Saltos: intro afinada ${s0 / 1000}–${e0 / 1000} → ${ns / 1000}–${ne / 1000} s")
+        ep.res = ep.res.copy(introStart = ns, introEnd = ne, dur = d)
+        val tpl = Tpl("intro", ep.season, shorter(mine[p], seg.aStart, seg.aEnd, other.fp, seg.bStart, seg.bEnd))
+        store.dropTemplates(ep.srv, ep.series, ep.name, "intro", ep.season)
+        store.saveTemplates(ep.srv, ep.series, ep.name, listOf(tpl))
+        if (store.aiOnly(ep.srv, ep.series, ep.season)) store.setAiTpl(ep.srv, ep.series, ep.season, tpl.id)
+        ep.templates = allTemplates(ep.srv, ep.series, ep.name)
+        saveAndShare(ep, listOf(ep.id to ep.res), listOf(tpl))
+        // dropTemplates borró las huellas locales: se vuelve a guardar la de este capítulo
+        sharePrint(ep, "intro", 0, mine[0], d)
+        publish(ep, "Intro afinada al segundo con el audio")
     }
 
     private fun finishAnalysis(ep: Ep, d: Long) {
