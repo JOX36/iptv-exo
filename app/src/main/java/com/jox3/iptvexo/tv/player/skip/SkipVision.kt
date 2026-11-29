@@ -52,6 +52,13 @@ class SkipVision(context: Context, private val skip: SkipDetector) {
     private var creditsCalls = 0
     private var creditsAskedUpTo = 0
     private var darkRun = 0
+    /** Se reportó "la intro está mal": preguntar a la IA cuando haya fotos hasta un poco después (ms del video). */
+    private var fixAt = -1L
+    private var lastPos = 0L
+
+    init {
+        skip.onIntroWrong = { ep -> if (ep == epId) { fixAt = lastPos + 30_000; introAsked = false } }
+    }
 
     /** Cada medio segundo, desde el reproductor (hilo principal). */
     fun tick(ep: String?, seriesName: String, pos: Long, dur: Long, playing: Boolean) {
@@ -63,15 +70,20 @@ class SkipVision(context: Context, private val skip: SkipDetector) {
         if (now - lastGrab < STEP_MS) return
         val introWin = minOf(INTRO_WIN_MS, (dur * 0.4).toLong())
         val creditsFrom = dur - minOf(CREDITS_WIN_MS, (dur * 0.3).toLong())
-        val needIntro = st.intro == null && !st.introOff && !introAsked && !asked(ep, "intro")
+        lastPos = pos
+        val fixing = fixAt >= 0
+        val needIntro = !introAsked && (fixing || (st.intro == null && !st.introOff && !asked(ep, "intro")))
         val needCredits = st.creditsAt <= 0 && !st.creditsOff && creditsCalls < MAX_CREDIT_CALLS && !asked(ep, "credits")
+        val askIntroNow = needIntro && (pos >= introWin || (fixing && pos >= fixAt))
         when {
-            needIntro && pos < introWin -> { lastGrab = now; grab(SMALL_W, SMALL_H) { introShots.add(Shot(pos, it)); trim(introShots, 160) } }
-            needIntro && pos >= introWin -> {
+            askIntroNow -> {
                 introAsked = true
                 val shots = clean(introShots)
-                if (shots.size >= 20 && shots.last().ms - shots.first().ms >= 90_000) askIntro(ep, shots)
+                if (shots.size >= 15 && shots.last().ms - shots.first().ms >= 60_000) askIntro(ep, shots, force = fixing)
+                fixAt = -1
             }
+            // Las fotos del comienzo se toman siempre (aunque ya se conozca la intro): si se reporta mal, la IA la corrige
+            !introAsked && pos < introWin -> { lastGrab = now; grab(SMALL_W, SMALL_H) { introShots.add(Shot(pos, it)); trim(introShots, 160) } }
             needCredits && pos >= creditsFrom && pos < dur - 8_000 -> {
                 lastGrab = now
                 grab(CREDIT_W, CREDIT_H) { b ->
@@ -89,7 +101,7 @@ class SkipVision(context: Context, private val skip: SkipDetector) {
         epId = ep; name = seriesName
         introShots.forEach { it.bmp.recycle() }; introShots.clear()
         creditShots.forEach { it.bmp.recycle() }; creditShots.clear()
-        introAsked = false; creditsCalls = 0; creditsAskedUpTo = 0; darkRun = 0; lastGrab = 0L
+        introAsked = false; creditsCalls = 0; creditsAskedUpTo = 0; darkRun = 0; lastGrab = 0L; fixAt = -1
     }
 
     private fun grab(w: Int, h: Int, then: (Bitmap) -> Unit) {
@@ -118,7 +130,7 @@ class SkipVision(context: Context, private val skip: SkipDetector) {
         return dark >= 0.55f && bright in 0.003f..0.2f
     }
 
-    private fun askIntro(ep: String, shots: List<Shot>) {
+    private fun askIntro(ep: String, shots: List<Shot>, force: Boolean = false) {
         if (!takeQuota()) return
         asking = true
         val series = name
@@ -137,7 +149,7 @@ class SkipVision(context: Context, private val skip: SkipDetector) {
             val end = shots[to - 1].ms + 1_000
             if (end - start !in 12_000L..SkipDetector.MAX_INTRO_MS) return@launch
             Log.i("JOX3", "Saltos IA: intro ${start / 1000}–${end / 1000} s")
-            skip.learnFromAi(ep, "intro", start, end)
+            skip.learnFromAi(ep, "intro", start, end, force)
         }
     }
 
