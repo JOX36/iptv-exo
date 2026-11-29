@@ -1,5 +1,6 @@
 package com.jox3.iptvexo.tv.player
 
+import com.jox3.iptvexo.phone.glass
 import android.view.KeyEvent as AndroidKey
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
@@ -312,9 +313,8 @@ fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
         if (bars && !(panelOpen && (option == Opt.Info || option == Opt.What))) {
             // ── Arriba: canal + guía (con Información abierta, el panel ya trae todo) ──
             Column(
-                Modifier.fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color(0xCC000000), Color.Transparent)))
-                    .padding(start = 48.dp, end = 48.dp, top = 24.dp, bottom = 48.dp),
+                Modifier.padding(start = 40.dp, end = 40.dp, top = 22.dp).fillMaxWidth()
+                    .glass(18.dp).padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 14.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Text(if (index >= 0) "${index + 1}" else "", style = Type.H1, color = Jx.Accent)
@@ -393,11 +393,13 @@ fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
                             true
                         } else false
                     }
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
-                    .padding(start = 48.dp, end = 48.dp, top = 24.dp, bottom = 22.dp),
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000))))
+                    .padding(start = 40.dp, end = 40.dp, top = 24.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.glass(20.dp).padding(6.dp).horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     Opt.values().forEach { opt ->
                         OptionTab(
                             label = when (opt) {
@@ -413,7 +415,7 @@ fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
                                 Opt.Favorite -> if (isFav) R.drawable.tv_ic_star_filled else R.drawable.tv_ic_star
                                 Opt.Reload -> R.drawable.tv_ic_restart
                                 Opt.Info -> R.drawable.tv_ic_info
-                                Opt.What -> R.drawable.tv_ic_search
+                                Opt.What -> R.drawable.ic_sparkles
                                 Opt.Guide -> R.drawable.tv_ic_check
                                 Opt.Programs -> R.drawable.ic_guide
                                 Opt.Record -> R.drawable.ic_record
@@ -466,21 +468,22 @@ internal fun OptionTab(
     label: String, icon: Int, selected: Boolean, modifier: Modifier,
     onFocused: () -> Unit, onClick: () -> Unit,
 ) {
+    // Estilo "dock": ícono con su nombre debajo; el enfocado se pinta de celeste
     FocusSurface(
         onClick = onClick,
-        modifier = modifier.height(42.dp).onFocusChanged { if (it.isFocused) onFocused() },
-        shape = RoundedCornerShape(21.dp),
+        modifier = modifier.height(58.dp).onFocusChanged { if (it.isFocused) onFocused() },
+        shape = RoundedCornerShape(14.dp),
         focusedScale = 1.06f,
-        container = if (selected) Color(0x4000D4FF) else Color(0x66101722),
-        content = if (selected) Jx.Text else Jx.TextSoft,
-        focusedContainer = Jx.Text,
-        focusedContent = Jx.Bg,
+        container = if (selected) Color(0x2E22C3EE) else Color.Transparent,
+        content = if (selected) Jx.Accent else Jx.TextSoft,
+        focusedContainer = Jx.Accent,
+        focusedContent = Jx.OnAccent,
         ring = false,
     ) {
-        Row(Modifier.fillMaxHeight().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            JxIcon(icon, 16.dp)
-            Text(label, style = Type.Label, maxLines = 1)
+        Column(Modifier.fillMaxHeight().padding(horizontal = 14.dp), verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            JxIcon(icon, 20.dp)
+            Text(label, style = Type.Small, maxLines = 1, modifier = Modifier.padding(top = 3.dp))
         }
     }
 }
@@ -511,7 +514,11 @@ private fun EpgLines(ch: Channel, repo: TvRepo) {
             Text("${hhmm(now.start)} – ${hhmm(now.end)}", style = Type.Small, color = Jx.Muted)
             Text(now.label, style = Type.Label, color = Jx.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        ThinProgress(now.progress(), Modifier.width(300.dp), height = 3.dp)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ThinProgress(now.progress(), Modifier.width(300.dp), height = 3.dp)
+            val left = ((now.end - System.currentTimeMillis()) / 60_000L).coerceAtLeast(0)
+            Text(if (left >= 60) "quedan ${left / 60} h ${left % 60}" else "quedan $left min", style = Type.Small, color = Jx.Muted)
+        }
         if (next != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("DESPUÉS", style = Type.Eyebrow, color = Jx.Muted)
