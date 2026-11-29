@@ -121,3 +121,10 @@ CREATE TABLE IF NOT EXISTS stab (
   ts      INTEGER NOT NULL,
   PRIMARY KEY (srv, id)
 );
+
+-- Logos de canales (base pública de iptv-org, la carga la tarea "Logos de canales" de GitHub):
+-- clave del nombre del canal (ver tools/logos.py) → enlace del logo.
+CREATE TABLE IF NOT EXISTS logos (
+  k   TEXT PRIMARY KEY,
+  url TEXT NOT NULL
+);

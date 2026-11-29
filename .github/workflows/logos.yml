@@ -1,0 +1,37 @@
+name: Logos de canales
+
+# Carga en el servidor de la app los logos de canales de la base pública de iptv-org, para los
+# canales que el servidor IPTV no trae con logo. Una vez por semana, o a mano desde Actions.
+on:
+  schedule:
+    - cron: "17 7 * * 1"
+  workflow_dispatch:
+  push:
+    paths: ["server/sync/tools/logos.py", ".github/workflows/logos.yml"]
+
+jobs:
+  logos:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Armar la lista de logos
+        run: python3 server/sync/tools/logos.py server/sync/logos.sql
+      - name: Crear la tabla si falta
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: server/sync
+          command: d1 execute jox3 --remote --file=schema.sql
+      - name: Cargar los logos
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: server/sync
+          command: d1 execute jox3 --remote --file=logos.sql --yes
+      - name: Probar
+        run: |
+          curl -sS -X POST https://jox3-sync.jox3tv.workers.dev/v1/logos -H 'content-type: application/json' \
+            -d '{"k":["tycsports","espn","caracol","winsports","noexiste123"]}' | tee /tmp/l.json; echo
+          grep -q '"tycsports"' /tmp/l.json && echo "::notice::Logos: $(head -c 300 /tmp/l.json)" || echo "::warning::Sin logos: $(head -c 300 /tmp/l.json)"

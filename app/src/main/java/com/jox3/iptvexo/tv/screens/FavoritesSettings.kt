@@ -73,7 +73,7 @@ fun FavoritesScreen(repo: TvRepo, nav: Nav, host: TvHost) {
             Text("Favoritos", style = Type.H1, color = Jx.Text, modifier = Modifier.padding(start = Safe.H))
         }
         if (live.isNotEmpty()) item(key = "live") {
-            val chans = live.mapIndexed { i, s -> Channel(s.id, s.name, s.image, s.categoryId, i + 1) }
+            val chans = live.mapIndexed { i, s -> Channel(s.id, s.name, s.image.ifBlank { com.jox3.iptvexo.tv.data.ChannelLogos.known(s.name) }, s.categoryId, i + 1) }
             ShelfRow("Canales") {
                 itemsIndexed(chans, key = { _, c -> "c" + c.id }) { i, c ->
                     ChannelTile(c.name, c.logo, onClick = { player.playFullscreen(chans, i, "Favoritos") },
