@@ -240,6 +240,7 @@ fun VodFullscreen(vod: VodPlayback, lib: LibraryStore, onExit: () -> Unit, onMin
             },
             update = { v ->
                 if (v.player !== vod.player) v.player = vod.player
+                FrameWatch.attachVod(v.videoSurfaceView)   // la IA ve intro y créditos
                 v.resizeMode = vod.resizeMode
                 v.keepScreenOn = vod.playing
             },

@@ -85,7 +85,7 @@ export async function aiStatus(env, url) {
 }
 
 /** Pregunta a la IA y devuelve el JSON que respondió (o lanza error). */
-async function ask(env, system, user, maxTokens = 600) {
+async function ask(env, system, user, maxTokens = 600, lite = false) {
   const messages = [
     { role: "system", content: system },
     { role: "user", content: user },
@@ -98,7 +98,7 @@ async function ask(env, system, user, maxTokens = 600) {
     // Texto (búsqueda, guía, lo mejor de hoy…): primero Flash-Lite (500 al día por modelo en el plan
     // gratis). Imagen o audio: primero Flash (mejor para ver y escuchar, pero solo 20 al día por modelo).
     const isLite = (m) => /lite/.test(m);
-    const ordered = typeof user === "string"
+    const ordered = typeof user === "string" || lite
       ? [...models.filter(isLite), ...models.filter((m) => !isLite(m))]
       : [...models.filter((m) => !isLite(m)), ...models.filter(isLite)];
     const usable = ordered.filter((m) => !(geminiSkip.get(m) > now));
@@ -494,6 +494,50 @@ export async function aiPick(req, env) {
       });
     }
     return json({ ok: true, via: lastVia, i, confidence, why: str(o.why, 140) });
+  } catch (e) {
+    return json({ ok: false, error: "ia no disponible" }, 503);
+  }
+}
+
+// ── Saltar intro y créditos: la IA mira capturas numeradas del capítulo ──
+// POST /v1/ai/skip { kind: "intro"|"credits", n: serie, imgs: [hoja jpeg base64 ≤ 2], count, step }
+// La app arma "hojas de contacto": fotos chicas numeradas (1, 2, 3…) tomadas cada pocos segundos.
+
+const SKIP_INTRO_PROMPT = `Te doy hojas de contacto con fotos NUMERADAS (el número está arriba a la izquierda
+de cada foto) de los primeros minutos de un capítulo de una serie, en orden, una foto cada pocos segundos.
+Encuentra la INTRO (secuencia de apertura): el tramo con el título o logo de la serie, la canción del tema,
+un montaje de imágenes con los nombres del reparto o del creador sobre las imágenes.
+NO es la intro: la escena que va antes (cold open), un "Anteriormente en…", logos de estudio o de la cadena
+de pocos segundos, ni una escena normal con un letrero. Si la serie no tiene intro o no la ves clara, -1.
+"from" = número de la PRIMERA foto de la intro y "to" = número de la ÚLTIMA foto de la intro.
+Responde SOLO con JSON: {"from": n o -1, "to": n o -1, "sure": true|false, "why": "frase corta"}`;
+
+const SKIP_CREDITS_PROMPT = `Te doy una hoja de contacto con fotos NUMERADAS (el número está arriba a la izquierda
+de cada foto) del final de un capítulo de una serie, en orden, una foto cada pocos segundos.
+¿En cuál foto empiezan los CRÉDITOS FINALES? Créditos = listas de nombres de reparto y equipo: texto sobre
+fondo negro o de color, texto que sube, la imagen achicada a un lado con los nombres al otro lado.
+NO son créditos: subtítulos, un letrero o fecha en una escena, un "Continuará" corto, una escena oscura.
+Si en ninguna foto hay créditos, -1.
+Responde SOLO con JSON: {"at": número de la primera foto con créditos o -1, "sure": true|false, "why": "frase corta"}`;
+
+export async function aiSkip(req, env) {
+  let body;
+  try { body = await req.json(); } catch { return json({ error: "json inválido" }, 400); }
+  const kind = body.kind === "credits" ? "credits" : body.kind === "intro" ? "intro" : "";
+  const imgs = (Array.isArray(body.imgs) ? body.imgs : []).filter((i) => b64ok(i, 900_000)).slice(0, 2);
+  const count = Math.max(0, Math.min(200, Math.floor(Number(body.count) || 0)));
+  if (!kind || !imgs.length || count < 2) return json({ error: "datos inválidos" }, 400);
+  const ctx = [`Serie: ${str(body.n, 80) || "desconocida"}`, `Fotos: de la 1 a la ${count}, una cada ${Math.max(1, Math.min(30, Number(body.step) || 4))} s.`];
+  const content = [{ type: "text", text: ctx.join("\n") }];
+  imgs.forEach((i) => content.push({ type: "image_url", image_url: { url: "data:image/jpeg;base64," + i } }));
+  try {
+    // La intro es más difícil: primero Flash. Los créditos se ven fácil: primero Flash-Lite (más cupo).
+    const o = await ask(env, kind === "intro" ? SKIP_INTRO_PROMPT : SKIP_CREDITS_PROMPT, content, 150, kind === "credits");
+    const n = (v) => { const x = Math.floor(Number(v)); return Number.isFinite(x) && x >= 1 && x <= count ? x : -1; };
+    const out = { ok: true, via: lastVia, sure: o.sure === true, why: str(o.why, 120) };
+    if (kind === "intro") { out.from = n(o.from); out.to = n(o.to); if (out.to < out.from) { out.from = -1; out.to = -1; } }
+    else out.at = n(o.at);
+    return json(out);
   } catch (e) {
     return json({ ok: false, error: "ia no disponible" }, 503);
   }
