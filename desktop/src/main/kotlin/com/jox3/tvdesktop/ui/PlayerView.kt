@@ -213,9 +213,20 @@ fun PlayerView(
             }
         }
         if (live.vod != null && !pip) SkipLayer(live, overlay, Modifier.align(Alignment.BottomEnd))
-        if (live.panel != Panel.NONE && live.mode == ViewMode.FULL) {
+        if (live.panel != Panel.NONE && live.panel != Panel.MINIGUIDE && live.mode == ViewMode.FULL) {
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 24.dp, top = 24.dp, bottom = 150.dp).fillMaxHeight()) {
                 SidePanel(live)
+            }
+        }
+        // Mini grilla (como TiviMate): abajo, con el video arriba. Clic en lo de ahora = cambiar de canal;
+        // en lo que viene = aviso ⏰; en lo que ya pasó = verlo desde el inicio (si el canal lo guarda)
+        if (live.panel == Panel.MINIGUIDE && live.mode == ViewMode.FULL && live.vod == null) {
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.46f)
+                .background(Color(0xF0070A0F)).pointerInput(Unit) { detectTapGestures { } }) {
+                LiveGuideGrid(live, live.list.ifEmpty { listOfNotNull(live.current) }, live.listName, mini = true,
+                    onClose = { live.panel = Panel.NONE }, onList = { live.panel = Panel.PROGRAMS }) { ch ->
+                    if (ch.id != live.current?.id) live.play(ch, live.list, live.listName)
+                }
             }
         }
     }
@@ -380,7 +391,9 @@ private fun BottomBar(live: LiveController, now: Long, onToggleFull: () -> Unit,
                     Spacer(Modifier.width(6.dp))
                 }
                 if (vod == null) RoundButton(Ico.LIST, "Canales (C)", selected = live.panel == Panel.CHANNELS) { live.toggle(Panel.CHANNELS) }
-                if (vod == null) RoundButton(Ico.GUIDE, "Guía: ahora y lo que sigue (G)", selected = live.panel == Panel.PROGRAMS) { live.toggle(Panel.PROGRAMS) }
+                if (vod == null) RoundButton(Ico.GUIDE, "Guía en grilla (G)", selected = live.panel == Panel.MINIGUIDE || live.panel == Panel.PROGRAMS) {
+                    live.toggle(Panel.MINIGUIDE)
+                }
                 if (vod == null) RoundButton(Ico.RESTART, "Desde el inicio: el programa de ahora desde que empezó") { live.restartCurrent() }
                 if (vod == null) RoundButton(Ico.GUIDE_PICK, "Elegir guía: si la guía no coincide con lo que ves", selected = live.panel == Panel.GUIDE_PICK) {
                     live.guideFor = null; live.toggle(Panel.GUIDE_PICK)
@@ -552,6 +565,7 @@ private fun SidePanel(live: LiveController) {
             Panel.RECORD -> "⏺ Grabar"
             Panel.SKIP -> "Intro y créditos"
             Panel.WHAT -> "✨ ¿Qué estoy viendo?"
+            Panel.MINIGUIDE -> "Guía"
             Panel.NONE -> ""
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -624,6 +638,7 @@ private fun SidePanel(live: LiveController) {
             }
             Panel.SKIP -> SkipPanel(live)
             Panel.WHAT -> live.current?.let { WhatPanel(live, it) }
+            Panel.MINIGUIDE -> {}
             Panel.NONE -> {}
         }
     }

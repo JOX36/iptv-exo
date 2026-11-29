@@ -58,6 +58,9 @@ private const val SLOT_MIN = 30
 private val PX_PER_MIN: Dp = 6.dp
 private val ROW_H: Dp = 58.dp
 private val CHANNEL_COL: Dp = 230.dp
+// Mini grilla dentro del reproductor (como TiviMate): más chica
+private val ROW_H_MINI: Dp = 44.dp
+private val CHANNEL_COL_MINI: Dp = 190.dp
 
 /**
  * Guía por horas (parrilla): canales en filas y la programación a lo largo del tiempo.
@@ -66,7 +69,14 @@ private val CHANNEL_COL: Dp = 230.dp
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun LiveGuideGrid(live: LiveController, channels: List<Channel>, title: String, onPlay: (Channel) -> Unit) {
+fun LiveGuideGrid(
+    live: LiveController, channels: List<Channel>, title: String,
+    /** Mini grilla dentro del reproductor en vivo: filas más bajas y botones para cerrar o ver la lista. */
+    mini: Boolean = false, onClose: (() -> Unit)? = null, onList: (() -> Unit)? = null,
+    onPlay: (Channel) -> Unit,
+) {
+    val channelCol = if (mini) CHANNEL_COL_MINI else CHANNEL_COL
+    val rowH = if (mini) ROW_H_MINI else ROW_H
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
     // Inicio de la parrilla: media hora antes de la hora actual redondeada
@@ -74,19 +84,21 @@ fun LiveGuideGrid(live: LiveController, channels: List<Channel>, title: String, 
     var offsetMin by remember { mutableLongStateOf(0L) }
     val start = base + offsetMin * 60_000L
 
-    Column(Modifier.fillMaxSize().padding(top = 16.dp, start = 12.dp, end = 16.dp)) {
+    Column(Modifier.fillMaxSize().padding(top = if (mini) 10.dp else 16.dp, start = 12.dp, end = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title.removePrefix("★  "), color = Jx.Text, fontFamily = Exo2, fontWeight = FontWeight.SemiBold, fontSize = 19.sp,
+            Text(title.removePrefix("★  "), color = Jx.Text, fontFamily = Exo2, fontWeight = FontWeight.SemiBold, fontSize = if (mini) 16.sp else 19.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (onList != null) { GhostButton("☰ Lista de programas") { onList() }; Spacer(Modifier.width(10.dp)) }
             RoundButton(Ico.PREV, "Antes (Mayús + rueda)", small = true) { offsetMin = (offsetMin - 60).coerceAtLeast(-240) }
             Spacer(Modifier.width(6.dp))
             PillButton("Ahora") { offsetMin = 0 }
             Spacer(Modifier.width(6.dp))
             RoundButton(Ico.NEXT, "Después (Mayús + rueda)", small = true) { offsetMin = (offsetMin + 60).coerceAtMost(20 * 60) }
+            if (onClose != null) { Spacer(Modifier.width(10.dp)); RoundButton(Ico.CLOSE, "Cerrar la guía (Esc)", small = true) { onClose() } }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(if (mini) 6.dp else 10.dp))
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val timelineW = maxWidth - CHANNEL_COL - 14.dp
+            val timelineW = maxWidth - channelCol - 14.dp
             val spanMin = (timelineW / PX_PER_MIN).toLong().coerceAtLeast(60)
             Column(
                 Modifier.fillMaxSize().onPointerEvent(PointerEventType.Scroll) { ev ->
@@ -100,8 +112,8 @@ fun LiveGuideGrid(live: LiveController, channels: List<Channel>, title: String, 
                 }
             ) {
                 // Encabezado de horas
-                Row(Modifier.fillMaxWidth().height(30.dp)) {
-                    Spacer(Modifier.width(CHANNEL_COL))
+                Row(Modifier.fillMaxWidth().height(if (mini) 24.dp else 30.dp)) {
+                    Spacer(Modifier.width(channelCol))
                     Box(Modifier.width(timelineW).fillMaxHeight().clipToBounds()) {
                         var t = start
                         while (t < start + spanMin * 60_000L) {
@@ -119,13 +131,13 @@ fun LiveGuideGrid(live: LiveController, channels: List<Channel>, title: String, 
                 Box(Modifier.fillMaxSize()) {
                     LazyColumn(Modifier.fillMaxSize(), state = state) {
                         items(channels, key = { it.id }) { ch ->
-                            GuideRow(live, ch, start, spanMin, timelineW, now, onPlay)
+                            GuideRow(live, ch, start, spanMin, timelineW, now, channelCol, rowH, onPlay)
                         }
                     }
-                    // Línea de "ahora"
+                    // Raya roja en la hora actual (como en la app)
                     val nowX = PX_PER_MIN * ((now - start) / 60_000f)
                     if (now in start until start + spanMin * 60_000L) {
-                        Box(Modifier.offset(x = CHANNEL_COL + nowX).width(2.dp).fillMaxHeight().background(Jx.Accent.copy(alpha = 0.8f)))
+                        Box(Modifier.offset(x = channelCol + nowX).width(2.dp).fillMaxHeight().background(Color(0xFFE5484D)))
                     }
                     VerticalScrollbar(rememberScrollbarAdapter(state), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
                 }
@@ -135,7 +147,8 @@ fun LiveGuideGrid(live: LiveController, channels: List<Channel>, title: String, 
 }
 
 @Composable
-private fun GuideRow(live: LiveController, ch: Channel, start: Long, spanMin: Long, timelineW: Dp, now: Long, onPlay: (Channel) -> Unit) {
+private fun GuideRow(live: LiveController, ch: Channel, start: Long, spanMin: Long, timelineW: Dp, now: Long,
+                     channelCol: Dp, rowH: Dp, onPlay: (Channel) -> Unit) {
     val repo = live.repo
     val version by repo.epgVersion
     val epg by produceState(repo.cachedEpg(ch), ch.id, version) {
@@ -143,17 +156,17 @@ private fun GuideRow(live: LiveController, ch: Channel, start: Long, spanMin: Lo
     }
     val end = start + spanMin * 60_000L
     val playing = live.current?.id == ch.id
-    Row(Modifier.fillMaxWidth().height(ROW_H).padding(vertical = 2.dp)) {
+    Row(Modifier.fillMaxWidth().height(rowH).padding(vertical = 2.dp)) {
         // Canal
         Row(
-            Modifier.width(CHANNEL_COL - 6.dp).fillMaxHeight().clip(RoundedCornerShape(10.dp))
+            Modifier.width(channelCol - 6.dp).fillMaxHeight().clip(RoundedCornerShape(10.dp))
                 .background(if (playing) Jx.SurfaceHi else Jx.Surface)
                 .clickable { onPlay(ch) }.pointerHoverIcon(PointerIcon.Hand)
                 .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("${ch.num}", color = if (playing) Jx.Accent else Jx.Faint, fontFamily = Exo2, fontSize = 12.sp, modifier = Modifier.width(34.dp))
-            RemoteImage(ch.logo, ch.name, Modifier.size(32.dp).clip(RoundedCornerShape(6.dp)))
+            RemoteImage(ch.logo, ch.name, Modifier.size(if (rowH < ROW_H) 26.dp else 32.dp).clip(RoundedCornerShape(6.dp)))
             Spacer(Modifier.width(8.dp))
             Text(ch.name, color = if (playing) Jx.Accent else Jx.Text, fontFamily = Exo2, fontSize = 13.sp,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
