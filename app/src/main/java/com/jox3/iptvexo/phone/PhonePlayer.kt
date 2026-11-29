@@ -34,6 +34,9 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -247,7 +250,27 @@ fun VodVideo(vod: VodPlayback, fullscreen: Boolean, onFullscreen: () -> Unit, on
         }
         if (controls) {
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x99000000), Color.Transparent, Color.Transparent, Color(0xB3000000)))))
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (fullscreen && cur != null) {
+                // Arriba a la izquierda: título y capítulo en vidrio; a la derecha, Chromecast, ventana flotante y bloquear
+                Row(Modifier.align(Alignment.TopStart).padding(start = 10.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Top) {
+                    GlassIcon(R.drawable.ic_back, "Salir de pantalla completa", onClick = onBack)
+                    Column(Modifier.widthIn(max = 420.dp).glass(14.dp).padding(horizontal = 12.dp, vertical = 7.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(cur.subtitle.ifBlank { cur.title }, style = PType.Label, color = Jx.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false))
+                            if (vod.quality.isNotEmpty()) Text(vod.quality, style = PType.Tiny, color = Jx.Accent)
+                        }
+                        if (cur.subtitle.isNotBlank()) Text(cur.title, style = PType.Tiny, color = Jx.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Row(Modifier.align(Alignment.TopEnd).padding(end = 10.dp, top = 8.dp).glass(22.dp).padding(horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    CastButton { castSheet = true }
+                    PipButton()
+                    RoundIcon(R.drawable.ic_lock_open, "Bloquear pantalla", size = 40.dp, iconSize = 18.dp) { locked = true; controls = false }
+                }
+            } else Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 RoundIcon(if (fullscreen) R.drawable.ic_back else R.drawable.ic_chevron_down, if (fullscreen) "Salir de pantalla completa" else "Cerrar", onClick = onBack)
                 if (fullscreen && cur != null) Column(Modifier.weight(1f)) {
                     Text(cur.subtitle.ifBlank { cur.title }, style = PType.Label, color = Jx.Text, maxLines = 1)
@@ -258,29 +281,36 @@ fun VodVideo(vod: VodPlayback, fullscreen: Boolean, onFullscreen: () -> Unit, on
                 PipButton()
                 if (fullscreen) RoundIcon(R.drawable.ic_lock_open, "Bloquear pantalla") { locked = true; controls = false }
             }
-            Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(36.dp), verticalAlignment = Alignment.CenterVertically) {
-                RoundIcon(R.drawable.ic_rew10, "Atrasar 10 segundos", bg = Color(0x80070A0F)) { vod.seekBy(-10_000); touched = System.currentTimeMillis() }
+            Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(30.dp), verticalAlignment = Alignment.CenterVertically) {
+                GlassIcon(R.drawable.ic_rew10, "Atrasar 10 segundos", size = 46.dp) { vod.seekBy(-10_000); touched = System.currentTimeMillis() }
                 RoundIcon(if (vod.playing) R.drawable.ic_pause else R.drawable.ic_play, if (vod.playing) "Pausa" else "Reproducir",
-                    size = 62.dp, bg = Color(0xEEEAF4FA), tint = Jx.Bg, iconSize = 26.dp) { vod.togglePlay(); touched = System.currentTimeMillis() }
-                RoundIcon(R.drawable.ic_ffw10, "Adelantar 10 segundos", bg = Color(0x80070A0F)) { vod.seekBy(10_000); touched = System.currentTimeMillis() }
+                    size = 58.dp, bg = Jx.Accent, tint = Jx.OnAccent, iconSize = 26.dp) { vod.togglePlay(); touched = System.currentTimeMillis() }
+                GlassIcon(R.drawable.ic_ffw10, "Adelantar 10 segundos", size = 46.dp) { vod.seekBy(10_000); touched = System.currentTimeMillis() }
             }
-            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(bottom = if (fullscreen) 10.dp else 2.dp)) {
+            if (fullscreen) Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(bottom = 8.dp)) {
+                // Barra de tiempo con la intro y los créditos marcados en amarillo
+                MarkedSeekBar(vod, Modifier.padding(horizontal = 18.dp)) { touched = System.currentTimeMillis() }
+                Box(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                    Row(Modifier.align(Alignment.Center).glass(18.dp).padding(horizontal = 4.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        vodDock(vod).forEach { (key, label, icon) ->
+                            DockItem(label, icon, highlight = false) { touched = System.currentTimeMillis(); onOption(key) }
+                        }
+                        DockItem("Más", R.drawable.ic_more) { touched = System.currentTimeMillis(); onOption("more") }
+                    }
+                    GlassIcon(R.drawable.ic_fullscreen_exit, "Salir de pantalla completa", Modifier.align(Alignment.CenterEnd).padding(end = 10.dp),
+                        onClick = onBack)
+                }
+            } else Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(bottom = 2.dp)) {
                 Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     SeekSlider(vod, Modifier.weight(1f))
-                    RoundIcon(R.drawable.ic_fullscreen, if (fullscreen) "Salir de pantalla completa" else "Pantalla completa",
-                        onClick = if (fullscreen) onBack else onFullscreen)
-                }
-                // En pantalla completa, las mismas opciones del reproductor de TV
-                if (fullscreen) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    vodOptions(vod).forEach { (key, label, icon) ->
-                        item(key = key) { OverlayPill(label, icon) { touched = System.currentTimeMillis(); onOption(key) } }
-                    }
+                    RoundIcon(R.drawable.ic_fullscreen, "Pantalla completa", onClick = onFullscreen)
                 }
             }
         }
         // Saltar intro / siguiente episodio (abajo a la derecha, con o sin controles)
         SkipOverlay(vod, Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = when {
-            controls && fullscreen -> 104.dp
+            controls && fullscreen -> 130.dp
             controls -> 52.dp
             else -> 14.dp
         }))
@@ -514,7 +544,7 @@ fun InfoSheet(title: String, subtitle: String, body: String, tech: List<Pair<Str
 
 /** Hojas de opciones del reproductor de películas y series. */
 @Composable
-fun VodSheets(vod: VodPlayback, sheet: String?, onDismiss: () -> Unit) {
+fun VodSheets(vod: VodPlayback, sheet: String?, onOpen: (String) -> Unit = {}, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val cur = vod.item
     when (sheet) {
@@ -525,6 +555,8 @@ fun VodSheets(vod: VodPlayback, sheet: String?, onDismiss: () -> Unit) {
             subtitle = listOf(if (cur.season == 0 && vod.queue.size == 1) "Película" else cur.title, vod.metaOf(cur)).filter { it.isNotBlank() }.joinToString(" · "),
             body = vod.plotOf(cur), tech = techInfo(ctx, vod.player, cur.url), onDismiss = onDismiss)
         "together" -> PhoneTogetherSheet(vod, onDismiss)
+        "more" -> VodMoreSheet(vod, onOpen, onDismiss)
+        "episodes" -> EpisodesSheet(vod, onDismiss)
         "skip" -> SkipSheet(vod, onDismiss)
         else -> VodChoiceSheets(vod, sheet, onDismiss)
     }
@@ -548,7 +580,7 @@ private fun VodChoiceSheets(vod: VodPlayback, sheet: String?, onDismiss: () -> U
 fun VodFullscreenPhone(vod: VodPlayback, onBack: () -> Unit) {
     var sheet by remember { mutableStateOf<String?>(null) }
     VodVideo(vod, fullscreen = true, onFullscreen = {}, onBack = onBack, modifier = Modifier.fillMaxSize(), onOption = { sheet = it })
-    androidx.compose.runtime.CompositionLocalProvider(LocalSidePanels provides true) { VodSheets(vod, sheet) { sheet = null } }
+    androidx.compose.runtime.CompositionLocalProvider(LocalSidePanels provides true) { VodSheets(vod, sheet, onOpen = { sheet = it }) { sheet = null } }
 }
 
 /** true dentro del reproductor a pantalla completa: los menús salen como panel lateral. */
@@ -719,5 +751,131 @@ private fun SheetToggle(label: String, on: Boolean, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = PType.Label, color = Jx.Text, modifier = Modifier.weight(1f))
         Text(if (on) "Sí" else "No", style = PType.Label, color = if (on) Jx.Accent else Jx.Muted)
+    }
+}
+
+
+/** Lo que va a la vista en el dock: en series, Episodios y Siguiente; en películas, Info y Velocidad. */
+private fun vodDock(vod: VodPlayback): List<Triple<String, String, Int>> = buildList {
+    val series = vod.item?.resume?.kind == "episode"
+    if (series && vod.queue.size > 1) add(Triple("episodes", "Episodios", R.drawable.tv_ic_list))
+    if (series && vod.hasNext) add(Triple("next", "Siguiente", R.drawable.ic_next))
+    if (!series) {
+        add(Triple("info", "Info", R.drawable.tv_ic_info))
+        add(Triple("speed", speedLabel(vod.speed).let { if (it == "Normal") "Velocidad" else it }, R.drawable.ic_ffw10))
+    }
+    add(Triple("audio", "Audio", R.drawable.ic_audio))
+    add(Triple("subs", "Subtítulos", R.drawable.ic_subs))
+}
+
+/** "Más": el resto de las opciones, en cuadrícula. */
+@Composable
+private fun VodMoreSheet(vod: VodPlayback, onOpen: (String) -> Unit, onDismiss: () -> Unit) {
+    val shown = vodDock(vod).map { it.first }.toSet()
+    val items = vodOptions(vod).filter { it.first !in shown && it.first != "next" }
+    PlayerSheet(onDismiss) {
+        Text("Más opciones", style = PType.H2, color = Jx.Text, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp))
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items.chunked(3).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { (key, label, icon) ->
+                        Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(Color(0x14FFFFFF))
+                            .clickable { onOpen(key) }.padding(vertical = 14.dp, horizontal = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(icon), null, Modifier.size(22.dp), tint = Jx.Text)
+                            Text(label, style = PType.Small, color = Jx.TextSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
+
+/** Episodios sin salir de pantalla completa (por temporada). */
+@Composable
+private fun EpisodesSheet(vod: VodPlayback, onDismiss: () -> Unit) {
+    val seasons = remember(vod.queue) { vod.queue.map { it.season }.distinct().sorted() }
+    var season by remember(vod.index) { mutableStateOf(vod.item?.season ?: seasons.firstOrNull() ?: 0) }
+    PlayerSheet(onDismiss) {
+        Text("Episodios", style = PType.H2, color = Jx.Text, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp))
+        if (seasons.size > 1) LazyRow(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(seasons.size) { k -> val sn = seasons[k]; Pill("Temporada $sn", sn == season, glass = true) { season = sn } }
+        }
+        val start = vod.queue.indices.firstOrNull { vod.queue[it].season == season && it == vod.index }
+            ?: vod.queue.indices.firstOrNull { vod.queue[it].season == season } ?: 0
+        val shown = vod.queue.withIndex().filter { seasons.size <= 1 || it.value.season == season }
+        val state = androidx.compose.foundation.lazy.rememberLazyListState(
+            initialFirstVisibleItemIndex = shown.indexOfFirst { it.index == start }.coerceAtLeast(0))
+        androidx.compose.foundation.lazy.LazyColumn(state = state, contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp)) {
+            items(shown.size) { k ->
+                val (i, ep) = shown[k]
+                val playing = i == vod.index
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(if (playing) Color(0x2622C3EE) else Color.Transparent)
+                    .clickable { if (!playing) { vod.open(vod.queue, i) }; onDismiss() }.padding(8.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    RemoteImage(ep.image, ep.title, Modifier.width(96.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)))
+                    Column(Modifier.weight(1f)) {
+                        Text(ep.title, style = PType.Small, color = if (playing) Jx.Accent else Jx.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (playing) Text("Reproduciendo", style = PType.Tiny, color = Jx.Muted)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Barra de tiempo propia: lo visto en celeste, la intro y los créditos en amarillo (para saber
+ * dónde están), y el punto para arrastrar. Tocar o arrastrar salta a ese momento.
+ */
+@Composable
+private fun MarkedSeekBar(vod: VodPlayback, modifier: Modifier = Modifier, onTouch: () -> Unit) {
+    var dragging by remember { mutableStateOf(false) }
+    var frac by remember { mutableFloatStateOf(0f) }
+    val dur = vod.duration
+    val pos = if (dragging) (frac * dur).toLong() else vod.position
+    val f = if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
+    val intro = vod.intro
+    val credits = vod.creditsAt
+    Column(modifier) {
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height(26.dp)
+            .pointerInput(dur) {
+                if (dur <= 0) return@pointerInput
+                detectTapGestures { o -> onTouch(); vod.player?.seekTo((o.x / size.width * dur).toLong().coerceIn(0, dur)) }
+            }
+            .pointerInput(dur) {
+                if (dur <= 0) return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragStart = { o -> dragging = true; frac = (o.x / size.width).coerceIn(0f, 1f); onTouch() },
+                    onDragEnd = { vod.player?.seekTo((frac * dur).toLong()); dragging = false },
+                    onDragCancel = { dragging = false },
+                ) { ch, _ -> frac = (ch.position.x / size.width).coerceIn(0f, 1f); onTouch() }
+            }) {
+            val w = maxWidth
+            val track = Modifier.align(Alignment.CenterStart).height(if (dragging) 6.dp else 4.dp)
+            Box(track.fillMaxWidth().clip(RoundedCornerShape(3.dp)).background(Color(0x40FFFFFF)))
+            if (dur > 0 && intro != null) {
+                val a = intro.first.toFloat() / dur; val b = intro.last.toFloat() / dur
+                Box(track.offset(x = w * a).width((w * (b - a)).coerceAtLeast(2.dp)).background(Color(0xBFF5B83D)))
+            }
+            if (dur > 0 && credits > 0) {
+                val a = credits.toFloat() / dur
+                Box(track.offset(x = w * a).width((w * (1f - a)).coerceAtLeast(2.dp)).background(Color(0xBFF5B83D)))
+            }
+            Box(track.fillMaxWidth(f).clip(RoundedCornerShape(3.dp)).background(Jx.Accent))
+            Box(Modifier.align(Alignment.CenterStart).offset(x = (w * f - 7.dp)).size(14.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                .background(Jx.Accent))
+        }
+        Row(Modifier.fillMaxWidth()) {
+            Text(fmtTime(pos), style = PType.Tiny, color = Jx.TextSoft)
+            Spacer(Modifier.weight(1f))
+            if (dur > 0) {
+                val left = ((dur - pos) / vod.speed).toLong()
+                Text("-${fmtTime(dur - pos)} · termina ${clock(System.currentTimeMillis() + left)}", style = PType.Tiny, color = Jx.TextSoft)
+            }
+        }
     }
 }
