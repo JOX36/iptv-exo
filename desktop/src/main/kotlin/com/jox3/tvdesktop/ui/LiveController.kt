@@ -99,6 +99,7 @@ class LiveController(val repo: TvRepo, val player: VideoPlayer) {
         if (mode == ViewMode.PIP) mode = ViewMode.EMBEDDED // el canal se ve en la vista previa
         vod = null
         com.jox3.tvdesktop.player.Skips.end()
+        com.jox3.tvdesktop.player.SkipVision.reset()
         this.list = list
         this.listName = listName
         current = ch
@@ -444,6 +445,7 @@ class LiveController(val repo: TvRepo, val player: VideoPlayer) {
         liveStatus = null
         vod = null
         com.jox3.tvdesktop.player.Skips.end()
+        com.jox3.tvdesktop.player.SkipVision.reset()
         mode = ViewMode.EMBEDDED
         panel = Panel.NONE
     }
@@ -476,6 +478,10 @@ class LiveController(val repo: TvRepo, val player: VideoPlayer) {
     fun skipTick() {
         val v = vod ?: return
         com.jox3.tvdesktop.player.Skips.tick(player.lengthMs)
+        // La IA aprende la intro y los créditos mirando fotos chicas (solo episodios en línea)
+        val isEp = v.item.kind == "episode" && !v.noHistory && v.url.startsWith("http")
+        com.jox3.tvdesktop.player.SkipVision.tick(player, if (isEp) v.item.id else null, v.title,
+            player.state == com.jox3.tvdesktop.player.PlayState.Playing)
         if (com.jox3.tvdesktop.player.Skips.autoSkip && introVisible && autoSkippedFor != v.item.id &&
             player.state == com.jox3.tvdesktop.player.PlayState.Playing) {
             autoSkippedFor = v.item.id

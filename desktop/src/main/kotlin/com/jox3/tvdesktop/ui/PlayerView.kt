@@ -417,14 +417,28 @@ private fun SeekBar(live: LiveController, compact: Boolean) {
     val pos = dragging?.let { (it * len).toLong() } ?: player.timeMs
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(clock(pos), color = Jx.TextSoft, fontFamily = Exo2, fontSize = 12.sp, modifier = Modifier.width(if (compact) 52.dp else 64.dp))
-        Slider(
-            value = if (len > 0) (pos.toFloat() / len).coerceIn(0f, 1f) else 0f,
-            onValueChange = { dragging = it; live.poke() },
-            onValueChangeFinished = { dragging?.let { player.seekTo((it * len).toLong()) }; dragging = null },
-            enabled = len > 0,
-            modifier = Modifier.weight(1f),
-            colors = SliderDefaults.colors(thumbColor = Jx.Accent, activeTrackColor = Jx.Accent, inactiveTrackColor = Jx.Line),
-        )
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            Slider(
+                value = if (len > 0) (pos.toFloat() / len).coerceIn(0f, 1f) else 0f,
+                onValueChange = { dragging = it; live.poke() },
+                onValueChangeFinished = { dragging?.let { player.seekTo((it * len).toLong()) }; dragging = null },
+                enabled = len > 0,
+                modifier = Modifier.fillMaxWidth(),
+                colors = SliderDefaults.colors(thumbColor = Jx.Accent, activeTrackColor = Jx.Accent, inactiveTrackColor = Jx.Line),
+            )
+            // La intro y los créditos marcados en amarillo (igual que la app)
+            val intro = live.intro; val credits = live.creditsAt
+            if (len > 0 && (intro != null || credits > 0)) androidx.compose.foundation.Canvas(
+                Modifier.fillMaxWidth().height(4.dp).padding(horizontal = 10.dp)
+            ) {
+                fun x(ms: Long) = (ms.toFloat() / len).coerceIn(0f, 1f) * size.width
+                val gold = Jx.Gold.copy(alpha = 0.85f)
+                intro?.let { drawRect(gold, androidx.compose.ui.geometry.Offset(x(it.first), 0f),
+                    androidx.compose.ui.geometry.Size((x(it.last) - x(it.first)).coerceAtLeast(2f), size.height)) }
+                if (credits > 0) drawRect(gold, androidx.compose.ui.geometry.Offset(x(credits), 0f),
+                    androidx.compose.ui.geometry.Size((size.width - x(credits)).coerceAtLeast(2f), size.height))
+            }
+        }
         Text(if (len > 0) "-" + clock(len - pos) else "", color = Jx.TextSoft, fontFamily = Exo2, fontSize = 12.sp,
             modifier = Modifier.width(if (compact) 58.dp else 70.dp).padding(start = 8.dp))
     }
@@ -931,11 +945,13 @@ private fun SkipPanel(live: LiveController) {
             append(if (live.creditsAt > 0) "Créditos desde ${clock(live.creditsAt)}" else "Créditos: aún no se conocen")
             if (st.note.isNotBlank()) append("\n").append(st.note)
         })
+        var ai by remember { mutableStateOf(com.jox3.tvdesktop.player.SkipVision.enabled) }
         Choice("Saltar la intro solo", auto) { auto = !auto; com.jox3.tvdesktop.player.Skips.autoSkip = auto }
-        if (intro != null) Choice("La intro está mal", false) { com.jox3.tvdesktop.player.Skips.reportWrong("intro") }
+        Choice("Aprender intros y créditos con la IA", ai) { ai = !ai; com.jox3.tvdesktop.player.SkipVision.enabled = ai }
+        if (intro != null) Choice("La intro está mal (la IA la corrige)", false) { com.jox3.tvdesktop.player.Skips.reportWrong("intro") }
         if (live.creditsAt > 0) Choice("Los créditos están mal", false) { com.jox3.tvdesktop.player.Skips.reportWrong("credits") }
-        Note("La intro y los créditos los reconoce la app JOX3 TV del TV Box o del celular al ver 2 capítulos; " +
-            "lo aprendido se comparte con todos y aquí se usa igual.")
+        Note("La IA mira fotos chicas del comienzo (a los 4 min) y del final del capítulo para encontrar la intro y los créditos " +
+            "(máximo 40 consultas al día). Lo aprendido se comparte con la app del TV y del celular: si alguien ya vio el capítulo, aparece desde el inicio.")
     }
 }
 
