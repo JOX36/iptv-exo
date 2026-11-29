@@ -594,7 +594,7 @@ fun GlassIcon(icon: Int, description: String, modifier: Modifier = Modifier, siz
 
 /** Botón del dock: ícono con su nombre chico debajo. */
 @Composable
-private fun DockItem(label: String, icon: Int, highlight: Boolean = false, onClick: () -> Unit) {
+internal fun DockItem(label: String, icon: Int, highlight: Boolean = false, onClick: () -> Unit) {
     Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(icon), null, Modifier.size(20.dp),
