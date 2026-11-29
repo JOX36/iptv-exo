@@ -248,22 +248,24 @@ object Today {
         watching = true
         val app = ctx.applicationContext
         scope.launch {
+            var first = true
             while (true) {
-                delay(60_000)
+                // La primera revisión es pronto (al abrir la app o al poner una alerta); luego cada minuto
+                delay(if (first) 15_000 else 60_000); first = false
                 val r = repo ?: continue
-                if (alerts.isEmpty() || !ExternalEpg.isReady() || banner.value != null) continue
+                if (alerts.isEmpty() || !ExternalEpg.isReady()) continue
                 val now = System.currentTimeMillis() / 1000
                 val prefs = app.getSharedPreferences(ALERTS, Context.MODE_PRIVATE)
-                val found = withContext(Dispatchers.Default) { ExternalEpg.findPrograms(alerts.toList(), now, now + 10 * 60, 6) }
-                    // Que empiece en los próximos 10 min (o haya empezado hace menos de 5)
-                    .filter { (_, p) -> p.start in (now - 5 * 60)..(now + 10 * 60) }
+                // Lo que coincide con tus alertas en las próximas 24 h se vuelve un recordatorio de la guía:
+                // así avisa con la app abierta (en pantalla) y también cerrada (notificación en el celular)
+                val found = withContext(Dispatchers.Default) { ExternalEpg.findPrograms(alerts.toList(), now - 5 * 60, now + 24 * 3600, 20) }
+                    .filter { (_, p) -> p.start >= now - 5 * 60 }
                 for ((chan, p) in found) {
-                    val key = "n_" + chan.key.hashCode() + "_" + p.start
+                    val key = "r_" + chan.key.hashCode() + "_" + p.start
                     if (prefs.getBoolean(key, false)) continue
                     val ch = channelFor(app, r, chan) ?: continue
                     prefs.edit().putBoolean(key, true).apply()
-                    banner.value = Pick(p.title, ExternalEpg.displayName(chan), p.start, p.stop, "", ch)
-                    break
+                    Reminders.ensure(app, r.api.account, ch, p.toItem())
                 }
             }
         }
