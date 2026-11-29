@@ -292,6 +292,16 @@ fun VodVideo(vod: VodPlayback, fullscreen: Boolean, onFullscreen: () -> Unit, on
 private fun SkipOverlay(vod: VodPlayback, modifier: Modifier) {
     val showCredits = vod.creditsVisible
     val showSkip = vod.introVisible
+    // Terminó el capítulo y hay otro en cola: pasa solo al siguiente (aunque no se hayan aprendido los créditos)
+    val endedNext = vod.ended && vod.hasNext && !vod.sleepFired
+    var endCancelled by remember(vod.index) { mutableStateOf(false) }
+    var endLeft by remember { mutableIntStateOf(10) }
+    LaunchedEffect(endedNext, vod.index, endCancelled) {
+        if (!endedNext || endCancelled) return@LaunchedEffect
+        endLeft = 10
+        while (endLeft > 0) { delay(1000); endLeft-- }
+        if (vod.ended && vod.hasNext && !vod.sleepFired) vod.next()
+    }
     var left by remember { mutableIntStateOf(10) }
     LaunchedEffect(showCredits, vod.index) {
         if (!showCredits) return@LaunchedEffect
@@ -301,6 +311,14 @@ private fun SkipOverlay(vod: VodPlayback, modifier: Modifier) {
     }
     Column(modifier, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         when {
+            endedNext && !endCancelled -> {
+                Text("Siguiente episodio en $endLeft s", style = PType.Tiny, color = Jx.Accent,
+                    modifier = Modifier.background(Color(0xCC070A0F), RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SkipPill("Cancelar", primary = false) { endCancelled = true }
+                    SkipPill("Ver ahora", primary = true) { vod.next() }
+                }
+            }
             showCredits -> {
                 Text("Siguiente en $left s", style = PType.Tiny, color = Jx.Accent,
                     modifier = Modifier.background(Color(0xCC070A0F), RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
