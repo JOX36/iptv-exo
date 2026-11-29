@@ -110,9 +110,37 @@ object Skips {
     /** Se cerró o cambió el capítulo. */
     fun end() { ++gen; cur = null; durMs = 0; SwingUtilities.invokeLater { state = SkipState() } }
 
+    /** Se reportó "la intro está mal" en este capítulo: la IA vuelve a mirar el comienzo (SkipVision). */
+    @Volatile var onIntroWrong: ((String) -> Unit)? = null
+
+    /**
+     * La IA miró las fotos y encontró la intro o los créditos de este capítulo (igual que Android):
+     * se usa ya, se guarda y se comparte con todos. [force] = corrige una intro reportada como mal
+     * (solo en este equipo: en el servidor ese capítulo queda marcado).
+     */
+    fun learnFromAi(epId: String, kind: String, startMs: Long, endMs: Long, durMs: Long, force: Boolean = false) {
+        val ep = cur ?: return
+        worker.execute {
+            if (ep.gen != gen || ep.id != epId) return@execute
+            if (kind == "intro") {
+                if (!force && (ep.res.hasIntro || ep.badIntro)) return@execute
+                if (force) { ep.badIntro = false; cacheObj().remove("b|${ep.srv}|${ep.id}|intro") }
+                ep.res = ep.res.copy(introStart = startMs, introEnd = endMs, dur = durMs)
+            } else {
+                if (ep.res.hasCredits || ep.badCredits) return@execute
+                ep.res = ep.res.copy(creditsStart = startMs, dur = durMs)
+            }
+            saveResult(ep.srv, ep.id, ep.res, merge = false)
+            flush()
+            publish(ep, if (kind == "intro") "La IA reconoció la intro" else "La IA reconoció los créditos")
+            if (!force) push(ep, bad = emptyList(), eps = listOf(ep.id to ep.res))
+        }
+    }
+
     /** "Esto no era la intro / no eran los créditos": no se vuelve a mostrar en este capítulo y se avisa a todos. */
     fun reportWrong(kind: String) {
         val ep = cur ?: return
+        if (kind == "intro") onIntroWrong?.invoke(ep.id)
         worker.execute {
             cacheObj().put("b|${ep.srv}|${ep.id}|$kind", true)
             if (kind == "intro") { ep.badIntro = true; ep.res = ep.res.copy(introStart = -2, introEnd = -2) }
@@ -222,10 +250,13 @@ object Skips {
         return eps
     }
 
-    private fun push(ep: Ep, bad: List<Pair<String, String>>) {
+    private fun push(ep: Ep, bad: List<Pair<String, String>>, eps: List<Pair<String, EpSkip>> = emptyList()) {
         runCatching {
             val body = JSONObject().put("s", ep.srv).put("series", ep.series).put("season", ep.season).put("name", ep.name)
-                .put("eps", JSONArray()).put("tpl", JSONArray()).put("prints", JSONArray())
+                .put("eps", JSONArray().apply {
+                    eps.forEach { (id, r) -> put(JSONObject().put("ep", id).put("is", r.introStart).put("ie", r.introEnd).put("cs", r.creditsStart).put("d", r.dur)) }
+                })
+                .put("tpl", JSONArray()).put("prints", JSONArray())
                 .put("bad", JSONArray().apply { bad.forEach { (id, k) -> put(JSONObject().put("ep", id).put("kind", k)) } })
             val req = Request.Builder().url("${CloudSync.SERVER}/v2/skip").post(body.toString().toRequestBody("application/json".toMediaType())).build()
             CloudSync.http.newCall(req).execute().use { }

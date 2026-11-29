@@ -130,6 +130,20 @@ class VideoPlayer {
       }
     }
 
+    /** Foto chica ([w]×[h]) del último cuadro, como imagen propia (para las hojas de contacto de la IA). */
+    fun snapshotSmall(w: Int, h: Int): org.jetbrains.skia.Image? {
+        val img = synchronized(bitmaps) {
+            val i = info ?: return null
+            if (frame == null || i.width <= 0 || bytes.size < i.width * i.height * 4) return null
+            org.jetbrains.skia.Image.makeRaster(i, bytes.copyOf(i.width * i.height * 4), i.width * 4)
+        }
+        return try {
+            val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(w, h)
+            surface.canvas.drawImageRect(img, org.jetbrains.skia.Rect.makeWH(w.toFloat(), h.toFloat()))
+            surface.makeImageSnapshot()
+        } catch (e: Throwable) { null } finally { img.close() }
+    }
+
     /** Foto JPEG del último cuadro, de [maxW] de ancho como máximo (para la IA). null si no hay imagen. */
     fun snapshotJpeg(maxW: Int, quality: Int): ByteArray? {
         val img = synchronized(bitmaps) {
