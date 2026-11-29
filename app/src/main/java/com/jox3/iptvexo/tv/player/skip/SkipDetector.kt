@@ -413,9 +413,15 @@ class SkipDetector(context: Context) {
             val seg = SkipMatch.common(mine[p], o.fp, AudioPrint.frames(MIN_LEN_MS), AudioPrint.frames(MAX_INTRO_MS)) ?: continue
             val ns = ((seg.aStart + p / 4.0) * AudioPrint.HOP_MS).toLong()
             val ne = ((seg.aEnd + p / 4.0) * AudioPrint.HOP_MS).toLong()
+            val len = ne - ns
             val overlap = minOf(e0, ne) - maxOf(s0, ns)
-            val ok = overlap >= (e0 - s0) * 0.7 && ns >= s0 - 90_000 && ne <= e0 + 30_000 && ne >= e0 - 10_000 &&
-                ne - ns in MIN_LEN_MS..MAX_INTRO_MS
+            // El tramo común llega hasta donde se dejó de comparar: sigue más allá (es el mismo capítulo en otro servidor)
+            val open = ne >= AudioPrint.msOf(win) - 2_000
+            // Lo que suena igual en dos capítulos es la intro: puede estirarse hacia atrás (la IA marcó tarde el
+            // comienzo) o acortarse (la IA se pasó del final), pero debe estar casi todo dentro de lo que se
+            // sabía, medir al menos la mitad y no pasarse más de 10 s del final conocido
+            val ok = !open && len in MIN_LEN_MS..MAX_INTRO_MS && ns >= s0 - 90_000 && ne <= e0 + 10_000 &&
+                overlap >= len * 0.6 && len >= (e0 - s0) * 0.5
             if (ok && (best == null || seg.length > best!!.first.length)) best = Triple(seg, p, o)
             break
         }
