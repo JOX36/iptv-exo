@@ -511,7 +511,9 @@ NO es la intro: la escena que va antes (cold open), un "Anteriormente en…", lo
 de pocos segundos, ni una escena normal con un letrero. Si la serie no tiene intro o no la ves clara, -1.
 La intro EMPIEZA con la primera imagen de la secuencia de apertura (cuando arranca su montaje y su
 canción), aunque el título de la serie aparezca más adelante: no la recortes. TERMINA en la última imagen
-del montaje, antes de que vuelva el capítulo (o una cortinilla con el título del episodio).
+del montaje, antes de que vuelva el capítulo (o una cortinilla con el título del episodio). En animación
+las escenas del capítulo se parecen a la intro: fíjate en el cambio de ritmo (fin de los cortes rápidos y de
+los textos del reparto). Si dudas del final, elige la foto ANTERIOR (es peor saltar parte del capítulo).
 "from" = número de la PRIMERA foto de la intro y "to" = número de la ÚLTIMA foto de la intro.
 Responde SOLO con JSON: {"from": n o -1, "to": n o -1, "sure": true|false, "why": "frase corta"}`;
 
