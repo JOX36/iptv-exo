@@ -211,7 +211,7 @@ fun PhoneHome(repo: TvRepo, launcher: PlayerLauncher, onOpenMovie: (Movie) -> Un
             }
         }
         if (recents.isNotEmpty()) item {
-            val chans = recents.mapIndexed { i, s -> Channel(s.id, s.name, s.image.ifBlank { com.jox3.iptvexo.tv.data.ChannelLogos.known(s.name) }, s.categoryId, i + 1) }
+            val chans = recents.mapIndexed { i, s -> Channel(s.id, s.name, com.jox3.iptvexo.tv.data.ChannelLogos.logoFor(s.image, s.name), s.categoryId, i + 1) }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SectionTitle("Tus canales")
                 LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
