@@ -52,7 +52,7 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: server/sync
-          command: d1 execute jox3 --remote --command "SELECT k, datetime(ts/1000,'unixepoch') AS cuando, substr(v,1,160) AS v FROM ai_cache WHERE k LIKE 't|%' ORDER BY ts DESC LIMIT 6"
+          command: d1 execute jox3 --remote --command "SELECT 'tpl' t, srv, season, kind, bad, length(fp) l, datetime(ts/1000,'unixepoch') c FROM skip_tpl2 WHERE series='542' ORDER BY ts DESC LIMIT 12; SELECT 'ep' t, ep, i_s, i_e, c_s, dur, datetime(ts/1000,'unixepoch') c FROM skip_ep2 WHERE series='542' ORDER BY ts DESC LIMIT 14; SELECT 'pr' t, ep, kind, first, length(fp) l, datetime(ts/1000,'unixepoch') c FROM skip_print WHERE series='542' ORDER BY ts DESC LIMIT 10"
 
       - name: Probar que responde
         env:
