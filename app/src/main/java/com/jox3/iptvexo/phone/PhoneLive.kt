@@ -475,19 +475,7 @@ fun LiveSheets(live: LivePlayback, repo: TvRepo, sheet: String?, onOpen: (String
         "audio" -> TrackSheet(live.player, live.tracksVersion, androidx.media3.common.C.TRACK_TYPE_AUDIO, onDismiss)
         "subs" -> TrackSheet(live.player, live.tracksVersion, androidx.media3.common.C.TRACK_TYPE_TEXT, onDismiss)
         "picture" -> PictureSheet(live.resizeMode, { live.resizeMode = it }, onDismiss)
-        "info" -> if (ch != null) {
-            val version by repo.epgVersion
-            val epg by produceState(repo.cachedEpg(ch), ch.id, version) { value = repo.epg(ch) }
-            val list = epg.orEmpty()
-            val now = repo.nowPlaying(list)
-            val next = repo.nextAfter(list, now)
-            InfoSheet(
-                title = now?.title ?: ch.name,
-                subtitle = listOfNotNull(ch.name, now?.let { "${clock(it.start)} – ${clock(it.end)}" },
-                    next?.let { "Después: ${clock(it.start)} ${it.title}" }).joinToString(" · "),
-                body = now?.description.orEmpty(),
-                tech = techInfoFor(ctx, live, repo, ch), onDismiss = onDismiss)
-        }
+        "info" -> if (ch != null) ChannelPanel(live, repo, ch, techInfoFor(ctx, live, repo, ch), onDismiss)
         "record" -> if (ch != null) {
             @Suppress("UNUSED_VARIABLE") val v = com.jox3.iptvexo.tv.data.Recorder.version.intValue
             val version by repo.epgVersion
@@ -513,7 +501,9 @@ fun LiveSheets(live: LivePlayback, repo: TvRepo, sheet: String?, onOpen: (String
                 Text("Buscando guías parecidas…", style = PType.Body, color = Jx.Muted, modifier = Modifier.padding(22.dp))
             } else ChoiceSheet("Elegir guía · ${ch.name}", list.map { c -> Triple(c.label, c.selected) { repo.chooseGuide(ch, c.key) } }, onDismiss)
         }
-        "guide" -> if (ch != null) PlayerSheet(onDismiss) {
+        // En pantalla completa: mini grilla con los canales de la categoría (en vertical, la lista del canal)
+        "guide" -> if (ch != null && LocalSidePanels.current) MiniGuide(live, repo, onDismiss)
+        else if (ch != null) PlayerSheet(onDismiss) {
             Text("Guía · ${ch.name}", style = PType.H2, color = Jx.Text, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp))
             Box(Modifier.fillMaxWidth().fillMaxHeight(if (LocalSidePanels.current) 1f else 0.9f)) { ChannelGuideList(ch, repo) }
         }
