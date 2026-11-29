@@ -52,14 +52,24 @@ object FrameWatch {
     /** La pantalla del video en vivo (la pone la interfaz). */
     fun attach(v: View?) { (v as? SurfaceView)?.let { surface = WeakReference(it) } }
 
+    private var vodSurface: WeakReference<SurfaceView>? = null
+
+    /** La pantalla de películas y series (para que la IA vea la intro y los créditos). */
+    fun attachVod(v: View?) { (v as? SurfaceView)?.let { vodSurface = WeakReference(it) } }
+
+    /** Una foto de la película o capítulo que se está viendo. */
+    suspend fun grabVod(w: Int, h: Int): Bitmap? = grabFrom(vodSurface?.get(), w, h)
+
     fun enabled(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("frame_watch", true)
     fun setEnabled(ctx: Context, on: Boolean) =
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("frame_watch", on).apply()
 
     /** Una foto de la imagen actual, del tamaño pedido (null si no se puede: Android < 7, sin video…). */
-    suspend fun grab(w: Int, h: Int): Bitmap? {
+    suspend fun grab(w: Int, h: Int): Bitmap? = grabFrom(surface?.get(), w, h)
+
+    private suspend fun grabFrom(view: SurfaceView?, w: Int, h: Int): Bitmap? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return null
-        val sv = surface?.get() ?: return null
+        val sv = view ?: return null
         if (!sv.isAttachedToWindow || !sv.holder.surface.isValid || sv.width == 0) return null
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         return withTimeoutOrNull(1500) {

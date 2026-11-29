@@ -32,6 +32,9 @@ data class SkipState(
     val creditsAt: Long = -1,
     /** Para el panel de información: qué está pasando ("Aprendiendo…", "Intro detectada"…). */
     val note: String = "",
+    /** Se reportó que estaba mal (o no tiene): no buscarla más. */
+    val introOff: Boolean = false,
+    val creditsOff: Boolean = false,
 )
 
 /**
@@ -185,6 +188,49 @@ class SkipDetector(context: Context) {
             publish(ep, "Gracias: no se volverá a mostrar en este capítulo")
             SkipCloud.push(ep.srv, ep.series, ep.season, ep.name, bad = listOf(ep.id to kind))
         }
+    }
+
+    /**
+     * La IA vio en las capturas dónde está la intro o dónde empiezan los créditos de ESTE capítulo.
+     * Se guarda (y se comparte) igual que si se hubiera aprendido comparando audio, y con el audio
+     * de ese tramo se arma una plantilla: desde el próximo capítulo se reconoce al sonar, sin la IA.
+     */
+    fun learnFromAi(epId: String, kind: String, startMs: Long, endMs: Long) {
+        val g = gen
+        worker.execute {
+            val ep = cur ?: return@execute
+            if (ep.gen != g || ep.id != epId) return@execute
+            runCatching {
+                val tpls = ArrayList<Tpl>()
+                if (kind == "intro") {
+                    if (ep.res.hasIntro || ep.badIntro) return@runCatching
+                    ep.res = ep.res.copy(introStart = startMs, introEnd = endMs, dur = durMs)
+                    // Plantilla con 1,5 s menos por cada lado (las fotos son cada pocos segundos: así no se pasa)
+                    aiTemplate(ep, "intro", startMs + 1_500, endMs - 1_500, MIN_LEN_MS - 4_000)?.let { tpls += it }
+                } else {
+                    if (ep.res.hasCredits || ep.badCredits) return@runCatching
+                    ep.res = ep.res.copy(creditsStart = startMs, dur = durMs)
+                    val heardUntil = AudioPrint.msOf(ep.latest[0])
+                    aiTemplate(ep, "credits", startMs + 2_000, minOf(endMs, heardUntil, startMs + 90_000), 20_000)?.let { tpls += it }
+                }
+                if (tpls.isNotEmpty()) {
+                    store.saveTemplates(ep.srv, ep.series, ep.name, tpls)
+                    ep.templates = allTemplates(ep.srv, ep.series, ep.name)
+                }
+                saveAndShare(ep, listOf(ep.id to ep.res), tpls)
+                publish(ep, if (kind == "intro") "La IA reconoció la intro: desde el próximo capítulo sale sola"
+                    else "La IA reconoció los créditos")
+            }.onFailure { Log.w("JOX3", "Saltos IA: ${it.message}") }
+        }
+    }
+
+    /** La huella del audio de un tramo ya escuchado (null si no se oyó bien o es muy corto). */
+    private fun aiTemplate(ep: Ep, kind: String, fromMs: Long, toMs: Long, minMs: Long): Tpl? {
+        if (!ep.heard || toMs - fromMs < minMs) return null
+        val a = AudioPrint.frameOf(fromMs); val b = AudioPrint.frameOf(toMs)
+        if (ep.phases[0].coverage(a, b) < 0.85f) return null
+        val fp = ep.phases[0].slice(a, b)
+        return if (fp.size > SkipMatch.W) Tpl(kind, ep.season, fp) else null
     }
 
     // ── Audio (lo llama SkipTap desde el hilo de audio: tiene que ser rápido) ──
@@ -397,6 +443,8 @@ class SkipDetector(context: Context) {
                 else -> ep.predictedCredits
             },
             note = note,
+            introOff = ep.badIntro || r.introStart == -2L,
+            creditsOff = ep.badCredits || r.creditsStart == -2L || ep.predictedCredits > 0,
         )
         val g = ep.gen
         main.post { if (gen == g) state = s }

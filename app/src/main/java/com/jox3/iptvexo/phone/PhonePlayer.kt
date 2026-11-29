@@ -99,6 +99,7 @@ fun PlayerSurface(player: ExoPlayer?, modifier: Modifier = Modifier, resizeMode:
         update = { v ->
             if (v.player !== player) v.player = player
             if (live) com.jox3.iptvexo.tv.player.FrameWatch.attach(v.videoSurfaceView)   // el vigilante mira esta imagen
+            else com.jox3.iptvexo.tv.player.FrameWatch.attachVod(v.videoSurfaceView)    // la IA ve intro y créditos
             v.resizeMode = resizeMode
             v.keepScreenOn = keepOn
         },

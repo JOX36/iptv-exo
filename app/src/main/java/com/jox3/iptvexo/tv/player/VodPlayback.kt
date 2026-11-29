@@ -114,6 +114,8 @@ class VodPlayback(private val context: Context, private val lib: LibraryStore) {
     // ── Saltar intro / créditos (series) ──
     /** Detector automático de intro y créditos (escucha el audio que ya suena). */
     val skip = com.jox3.iptvexo.tv.player.skip.SkipDetector(context)
+    /** Cuando el audio no alcanza, la IA mira capturas para encontrar la intro y los créditos. */
+    private val skipVision = com.jox3.iptvexo.tv.player.skip.SkipVision(context, skip)
     /** "Intro saltada" unos segundos tras saltarla sola. */
     var skipNotice by mutableStateOf(""); private set
     /** Se eligió "Ver créditos" en este capítulo: no volver a ofrecer el siguiente. */
@@ -169,6 +171,7 @@ class VodPlayback(private val context: Context, private val lib: LibraryStore) {
         saveProgress()
         skip.tick(exo?.duration ?: 0)
         skip.end()
+        skipVision.reset()
         main.removeCallbacks(ticker)
         exo?.stop()
         exo?.clearMediaItems()
@@ -341,6 +344,7 @@ class VodPlayback(private val context: Context, private val lib: LibraryStore) {
             if (now - lastSave > 10_000) { lastSave = now; saveProgress() }
             if (sleepAt > 0 && now >= sleepAt) { sleepAt = 0L; sleepFired = true; p.pause(); saveProgress() }
             skip.tick(duration)
+            item?.let { cur -> skipVision.tick(if (cur.resume.kind == "episode") cur.id else null, cur.fav.name, position, duration, p.isPlaying) }
             // Saltar la intro sola (si se eligió en Ajustes), una vez por capítulo
             val cur = item
             if (cur != null && skip.autoSkip && introVisible && autoSkippedFor != cur.id && p.isPlaying) {
