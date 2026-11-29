@@ -59,6 +59,11 @@ object Names {
     /** Nombre de canal para mostrar: limpio y en MAYÚSCULAS (se lee mejor a distancia). */
     fun channel(raw: String): String {
         var s = clean(raw)
+        // País completo delante con ":" o "|": "COLOMBIA: CARACOL #2", "ARGENTINA | TYC SPORTS", "USA: ESPN"
+        COUNTRY_PREFIX.find(s)?.let { m ->
+            val c = plain(m.groupValues[1]).uppercase(ES).trim()
+            if (m.groupValues[2].trim().length >= 2 && (COUNTRIES.any { it.first == c } || c in CODES)) s = m.groupValues[2].trim()
+        }
         // País pegado delante sin separador: "COL CARACOL", "MEX Las Estrellas" (códigos de 3 letras)
         LEAD_COUNTRY.find(s)?.let { m -> if (m.groupValues[2].length >= 2) s = m.groupValues[2] }
         // Códigos internos al final: "70-61", y el número pegado a la calidad ("SD 70" → "SD")
@@ -131,7 +136,9 @@ object Names {
     }
 
     /** Adornos en las puntas ("-★-", "**", "~", "•", "|", "=="). No quita "+" de "+18" ni "!" de un título. */
-    private val SHARED = Regex("^\\s*([^|│┃¦•●]{1,20}?)\\s*[|│┃¦•●]\\s*(.+)$")
+    private val SHARED = Regex("^\\s*([^|│┃¦•●:]{1,20}?)\\s*[|│┃¦•●:]\\s*(.+)$")
+    /** "COLOMBIA: CARACOL", "ARGENTINA | TYC": un país completo (o su código) delante. */
+    private val COUNTRY_PREFIX = Regex("^\\s*([^:|│┃¦]{2,24}?)\\s*[:|│┃¦]\\s*(.+)$")
     private val EDGE_START = Regex("^[\\s\\-–—_*~=•●·.:|/\\\\#>»«›‹]+")
     private val EDGE_END = Regex("[\\s\\-–—_*~=•●·:|/\\\\#<»«›‹]+$")
     /** Número de copia entre comillas angulares: "»1«", "«2»". */

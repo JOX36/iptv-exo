@@ -169,7 +169,7 @@ class PhoneActivity : ComponentActivity() {
 
         Coil.setImageLoader(
             ImageLoader.Builder(this)
-                .okHttpClient(NetClient.api())
+                .okHttpClient(com.jox3.iptvexo.tv.data.ChannelLogos.imageClient(NetClient.api()))
                 .crossfade(160)
                 .respectCacheHeaders(false)
                 .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.20).build() }

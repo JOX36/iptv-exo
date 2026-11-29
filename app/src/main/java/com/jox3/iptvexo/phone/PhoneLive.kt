@@ -254,8 +254,8 @@ fun PhoneLiveScreen(repo: TvRepo, live: LivePlayback, onFullscreen: () -> Unit) 
         value = null
         value = runCatching {
             when (c.id) {
-                FAV_ID -> lib.favorites.filter { it.kind == "live" }.mapIndexed { i, s -> Channel(s.id, s.name, s.image.ifBlank { com.jox3.iptvexo.tv.data.ChannelLogos.known(s.name) }, s.categoryId, i + 1) }
-                RECENT_ID -> lib.recentChannels.mapIndexed { i, s -> Channel(s.id, s.name, s.image.ifBlank { com.jox3.iptvexo.tv.data.ChannelLogos.known(s.name) }, s.categoryId, i + 1) }
+                FAV_ID -> lib.favorites.filter { it.kind == "live" }.mapIndexed { i, s -> Channel(s.id, s.name, com.jox3.iptvexo.tv.data.ChannelLogos.logoFor(s.image, s.name), s.categoryId, i + 1) }
+                RECENT_ID -> lib.recentChannels.mapIndexed { i, s -> Channel(s.id, s.name, com.jox3.iptvexo.tv.data.ChannelLogos.logoFor(s.image, s.name), s.categoryId, i + 1) }
                 else -> repo.channels(c.id)
             }
         }.getOrDefault(emptyList())

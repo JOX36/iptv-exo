@@ -133,7 +133,13 @@ fun RemoteImage(
             value = com.jox3.iptvexo.tv.data.Tmdb.posterFor(ctx, title)
         }
     }
-    val shown = if ((url.isBlank() || failed) && alt.isNotBlank()) alt else url
+    // Logo de canal roto: el que se encontró por el nombre (ChannelLogos)
+    val chAlt = if (failed) com.jox3.iptvexo.tv.data.ChannelLogos.altFor(url) else ""
+    val shown = when {
+        (url.isBlank() || failed) && alt.isNotBlank() -> alt
+        failed && chAlt.isNotBlank() -> chAlt
+        else -> url
+    }
     Box(modifier.background(Jx.tone(title)), contentAlignment = Alignment.Center) {
         if (showInitials && !loaded) Initials(title)
         if (shown.isNotBlank()) {

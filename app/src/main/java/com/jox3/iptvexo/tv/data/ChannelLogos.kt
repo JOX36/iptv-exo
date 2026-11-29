@@ -61,14 +61,51 @@ object ChannelLogos {
         return cached(k)?.ifEmpty { null } ?: base(k)?.let { cached(it) }.orEmpty()
     }
 
-    /** Los canales sin logo reciben el que se encuentre (consulta al servidor de la app lo que falte, máx. 2,5 s). */
+    /** Enlace del servidor → logo de reemplazo (si el del servidor no carga, la imagen usa este). */
+    private val alt = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** El logo de reemplazo para un enlace que no cargó ("" si no hay). */
+    fun altFor(url: String): String = if (url.isBlank()) "" else alt[url].orEmpty()
+
+    /** Para favoritos y recientes guardados: su imagen (con reemplazo si se rompe) o el logo encontrado por nombre. */
+    fun logoFor(image: String, name: String): String {
+        if (image.isBlank()) return known(name)
+        known(name).takeIf { it.isNotEmpty() && it != image }?.let { alt[image] = it }
+        return image
+    }
+
+    /**
+     * Los canales sin logo reciben el que se encuentre; los que traen uno quedan con un reemplazo
+     * por si su enlace está roto (muchos servidores tienen logos que ya no cargan). Consulta al
+     * servidor de la app lo que falte, máx. 2,5 s.
+     */
     suspend fun fill(list: List<Channel>): List<Channel> {
-        if (prefs == null || list.none { it.logo.isBlank() }) return list
-        val need = list.filter { it.logo.isBlank() }.map { key(it.name) }.filter { it.length >= 2 }
+        if (prefs == null || list.isEmpty()) return list
+        val need = list.map { key(it.name) }.filter { it.length >= 2 }
         val ask = need.flatMap { listOfNotNull(it, base(it)) }.distinct().filter { cached(it) == null }
         if (ask.isNotEmpty()) withTimeoutOrNull(2_500) { fetch(ask) }
-        return list.map { c -> if (c.logo.isBlank()) known(c.name).takeIf { it.isNotEmpty() }?.let { c.copy(logo = it) } ?: c else c }
+        return list.map { c ->
+            val found = known(c.name)
+            when {
+                found.isEmpty() -> c
+                c.logo.isBlank() -> c.copy(logo = found)
+                else -> { if (found != c.logo) alt[c.logo] = found; c }
+            }
+        }
     }
+
+    /**
+     * Cliente para las imágenes: igual al de la app, pero se identifica ante Wikipedia/Wikimedia
+     * (de ahí salen muchos logos y rechazan clientes sin nombre).
+     */
+    fun imageClient(base: okhttp3.OkHttpClient): okhttp3.OkHttpClient = base.newBuilder()
+        .addInterceptor { chain ->
+            val r = chain.request()
+            if (r.url.host.endsWith("wikimedia.org") || r.url.host.endsWith("wikipedia.org"))
+                chain.proceed(r.newBuilder().header("User-Agent", "JOX3TV/1.0 (https://github.com/JOX36/iptv-exo) okhttp").build())
+            else chain.proceed(r)
+        }
+        .build()
 
     private suspend fun fetch(keys: List<String>) = withContext(Dispatchers.IO) {
         keys.chunked(300).forEach { part ->

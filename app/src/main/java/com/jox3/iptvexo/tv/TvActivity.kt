@@ -36,7 +36,7 @@ class TvActivity : ComponentActivity(), TvHost {
         // en disco, así las carátulas no se vuelven a descargar en cada visita.
         Coil.setImageLoader(
             ImageLoader.Builder(this)
-                .okHttpClient(NetClient.api())
+                .okHttpClient(com.jox3.iptvexo.tv.data.ChannelLogos.imageClient(NetClient.api()))
                 .crossfade(180)
                 .respectCacheHeaders(false)
                 .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.12).build() }
