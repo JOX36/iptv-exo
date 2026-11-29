@@ -200,6 +200,7 @@ class XtreamApi(val account: Account) {
             }
             list.map { it.copy(name = names[it.id] ?: Names.channel(it.name)) }
         }.distinctBy { it.id } // algunos servidores repiten el mismo canal
+            .let { ChannelLogos.fill(it) }   // sin logo: se busca por el nombre (igual que Android)
     }
 
     suspend fun movies(categoryId: String? = null): List<Movie> {
