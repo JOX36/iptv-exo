@@ -1,5 +1,7 @@
 package com.jox3.iptvexo.tv.player
 
+import androidx.compose.foundation.layout.offset
+import com.jox3.iptvexo.phone.glass
 import android.view.KeyEvent as AndroidKey
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
@@ -258,9 +260,8 @@ fun VodFullscreen(vod: VodPlayback, lib: LibraryStore, onExit: () -> Unit, onMin
         if (bars && !dialog && option != VOpt.Info) {
             // ── Arriba: título (con Información abierta, el panel ya lo trae) ──
             Row(
-                Modifier.fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color(0xCC000000), Color.Transparent)))
-                    .padding(start = 48.dp, end = 48.dp, top = 24.dp, bottom = 40.dp),
+                Modifier.padding(start = 40.dp, end = 40.dp, top = 22.dp).fillMaxWidth()
+                    .glass(18.dp).padding(horizontal = 18.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Column(Modifier.weight(1f)) {
@@ -324,16 +325,18 @@ fun VodFullscreen(vod: VodPlayback, lib: LibraryStore, onExit: () -> Unit, onMin
             val isFav = lib.isFavorite(cur.fav.kind, cur.fav.id)
             Column(
                 Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xD9000000))))
-                    .padding(start = 48.dp, end = 48.dp, top = 28.dp, bottom = 22.dp),
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xB3000000))))
+                    .padding(start = 40.dp, end = 40.dp, top = 28.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 SeekBar(vod, Modifier.focusRequester(seekReq).focusProperties {
                     up = when { showCredits -> creditsReq; showSkip -> skipReq; else -> FocusRequester.Cancel }
                     down = optReqs.getValue(option ?: VOpt.Play)
                 }, onFocused = { option = null }, onActivity = { activity = System.currentTimeMillis() })
                 // Con muchas opciones la fila se desplaza (la opción enfocada siempre se ve)
-                Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.glass(20.dp).padding(6.dp).horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     VOpt.values().filter { op -> (op != VOpt.Next || vod.hasNext) && (op != VOpt.Skip || cur.resume.kind == "episode") }.forEach { opt ->
                         OptionTab(
                             label = when (opt) {
@@ -502,6 +505,18 @@ private fun SeekBar(vod: VodPlayback, modifier: Modifier, onFocused: () -> Unit,
         Box(Modifier.fillMaxWidth().height(if (focused) 8.dp else 5.dp).clip(RoundedCornerShape(4.dp)).background(Color(0x40FFFFFF))) {
             if (dur > 0) {
                 Box(Modifier.fillMaxHeight().fillMaxWidth((vod.buffered.toFloat() / dur).coerceIn(0f, 1f)).background(Color(0x55FFFFFF)))
+                // Intro y créditos marcados en amarillo (cuando se conocen)
+                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val w = maxWidth
+                    vod.intro?.let { r ->
+                        val a = r.first.toFloat() / dur; val b = r.last.toFloat() / dur
+                        Box(Modifier.offset(x = w * a).width((w * (b - a)).coerceAtLeast(2.dp)).fillMaxHeight().background(Color(0xBFF5B83D)))
+                    }
+                    if (vod.creditsAt > 0) {
+                        val a = vod.creditsAt.toFloat() / dur
+                        Box(Modifier.offset(x = w * a).width((w * (1f - a)).coerceAtLeast(2.dp)).fillMaxHeight().background(Color(0xBFF5B83D)))
+                    }
+                }
                 Box(Modifier.fillMaxHeight().fillMaxWidth((pos.toFloat() / dur).coerceIn(0f, 1f))
                     .background(if (focused) Jx.Accent else Jx.Text))
             }
