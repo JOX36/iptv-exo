@@ -158,6 +158,8 @@ class SkipDetector(context: Context) {
     /** Las de esta serie en este servidor primero; luego las de tus otros servidores (mismo nombre). */
     private fun allTemplates(srv: String, series: String, name: String): List<Tpl> =
         (store.templates(srv, series) + store.templatesByName(name)).distinctBy { it.kind + it.season + it.id }
+            // Temporada donde la intro se aprendió mal: solo vale la plantilla que armó la IA
+            .filter { it.kind != "intro" || !store.aiOnly(srv, series, it.season) || store.aiTpl(srv, series, it.season) == it.id }
 
     /** Cada medio segundo: posición y duración. */
     fun tick(durationMs: Long) { if (durationMs > 0) durMs = durationMs }
@@ -182,10 +184,18 @@ class SkipDetector(context: Context) {
             val ep = cur ?: return@execute
             if (ep.gen != g) return@execute
             store.markBad(ep.srv, ep.id, kind)
-            if (kind == "intro") { ep.badIntro = true; ep.res = ep.res.copy(introStart = -2, introEnd = -2) }
+            if (kind == "intro") {
+                ep.badIntro = true; ep.res = ep.res.copy(introStart = -2, introEnd = -2)
+                // Lo aprendido estaba mal: se olvida en este equipo (antes seguía usándose en los siguientes capítulos)
+                store.dropTemplates(ep.srv, ep.series, ep.name, "intro", ep.season)
+                store.setAiOnly(ep.srv, ep.series, ep.season)
+                ep.templates = allTemplates(ep.srv, ep.series, ep.name).filterNot { it.kind == "intro" && it.season == ep.season }
+                ep.introLive = false; ep.introDirty = false
+            }
             else { ep.badCredits = true; ep.res = ep.res.copy(creditsStart = -2) }
             store.saveResult(ep.srv, ep.id, ep.res, merge = false)
-            publish(ep, "Gracias: no se volverá a mostrar en este capítulo")
+            publish(ep, if (kind == "intro") "Gracias: la IA buscará la intro correcta" else "Gracias: no se volverá a mostrar en este capítulo")
+            if (kind == "intro") main.post { onIntroWrong(ep.id) }
             SkipCloud.push(ep.srv, ep.series, ep.season, ep.name, bad = listOf(ep.id to kind))
         }
     }
@@ -195,7 +205,10 @@ class SkipDetector(context: Context) {
      * Se guarda (y se comparte) igual que si se hubiera aprendido comparando audio, y con el audio
      * de ese tramo se arma una plantilla: desde el próximo capítulo se reconoce al sonar, sin la IA.
      */
-    fun learnFromAi(epId: String, kind: String, startMs: Long, endMs: Long) {
+    /** "La intro está mal": la interfaz pide a la IA que la busque con las fotos ya tomadas. */
+    var onIntroWrong: (String) -> Unit = {}
+
+    fun learnFromAi(epId: String, kind: String, startMs: Long, endMs: Long, force: Boolean = false) {
         val g = gen
         worker.execute {
             val ep = cur ?: return@execute
@@ -203,10 +216,16 @@ class SkipDetector(context: Context) {
             runCatching {
                 val tpls = ArrayList<Tpl>()
                 if (kind == "intro") {
-                    if (ep.res.hasIntro || ep.badIntro) return@runCatching
+                    if (!force && (ep.res.hasIntro || ep.badIntro)) return@runCatching
+                    if (force) { ep.badIntro = false; store.clearBad(ep.srv, ep.id, "intro"); store.saveResult(ep.srv, ep.id, EpSkip(dur = durMs), merge = false) }
                     ep.res = ep.res.copy(introStart = startMs, introEnd = endMs, dur = durMs)
+                    // La de la IA manda: se quitan las de esta temporada que hubiera
+                    store.dropTemplates(ep.srv, ep.series, ep.name, "intro", ep.season)
                     // Plantilla con 1,5 s menos por cada lado (las fotos son cada pocos segundos: así no se pasa)
-                    aiTemplate(ep, "intro", startMs + 1_500, endMs - 1_500, MIN_LEN_MS - 4_000)?.let { tpls += it }
+                    aiTemplate(ep, "intro", startMs + 1_500, endMs - 1_500, MIN_LEN_MS - 4_000)?.let {
+                        tpls += it
+                        if (store.aiOnly(ep.srv, ep.series, ep.season)) store.setAiTpl(ep.srv, ep.series, ep.season, it.id)
+                    }
                 } else {
                     if (ep.res.hasCredits || ep.badCredits) return@runCatching
                     ep.res = ep.res.copy(creditsStart = startMs, dur = durMs)
@@ -337,6 +356,7 @@ class SkipDetector(context: Context) {
     }
 
     private fun analyzeIntro(ep: Ep, d: Long = durMs) {
+        if (store.aiOnly(ep.srv, ep.series, ep.season)) return
         val win = AudioPrint.frames(introWindowMs(d))
         if (ep.phases[0].coverage(0, win) < 0.5f) return
         val mine = Array(4) { ep.phases[it].slice(0, win) }
@@ -567,6 +587,21 @@ internal class SkipStore(ctx: Context) {
         if (ok.isEmpty()) return
         prefs.edit().putString("tl|$srv|$series", (ok + tails(srv, series)).take(12).joinToString(",")).apply()
     }
+
+    /** Se reportó mal: fuera las plantillas de ese tipo y temporada (de esta serie y por nombre). */
+    fun dropTemplates(srv: String, series: String, name: String, kind: String, season: Int) {
+        writeTpls(tplFile(srv, series), templates(srv, series).filterNot { it.kind == kind && it.season == season })
+        if (name.isNotBlank()) writeTpls(nameFile(name), templatesByName(name).filterNot { it.kind == kind && it.season == season })
+        // Y las huellas guardadas de esa temporada (de ahí salió lo que estaba mal)
+        runCatching { printDir(srv, series).listFiles { f -> f.name.startsWith("${kind}_${season}_") }.orEmpty().forEach { it.delete() } }
+    }
+
+    /** En esta temporada la intro solo se aprende con la IA (comparar audio ya la aprendió mal). */
+    fun aiOnly(srv: String, series: String, season: Int) = prefs.getBoolean("ai|$srv|$series|$season", false)
+    fun setAiOnly(srv: String, series: String, season: Int) { prefs.edit().putBoolean("ai|$srv|$series|$season", true).apply() }
+    fun aiTpl(srv: String, series: String, season: Int) = prefs.getString("at|$srv|$series|$season", "")
+    fun setAiTpl(srv: String, series: String, season: Int, id: String) { prefs.edit().putString("at|$srv|$series|$season", id).apply() }
+    fun clearBad(srv: String, ep: String, kind: String) { prefs.edit().remove("b|$srv|$ep|$kind").apply() }
 
     /** Plantillas de la serie (en un archivo: pueden pesar decenas de KB). */
     fun templates(srv: String, series: String): List<Tpl> = readTpls(tplFile(srv, series))
