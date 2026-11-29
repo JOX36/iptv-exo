@@ -113,7 +113,23 @@ object HomeWidget {
                     .put("where", p.guide + (if (p.serverLabel.isNotBlank()) " · " + p.serverLabel else ""))
                     .put("link", GoogleTv.link(a?.account ?: acc, item).toString())
             }
-            if (next != null) o.put("next", next)
+            // Sin avisos ni "Lo mejor de hoy": lo próximo en tus propios canales (primero los partidos)
+            val fallback = next ?: run {
+                val cand = ArrayList<Pair<SavedItem, Triple<Long, Long, String>>>()
+                (listOfNotNull(lastLive) + chans).forEach { c ->
+                    val ch = Channel(c.id, c.name, c.image, c.categoryId, 1)
+                    (ExternalEpg.match(app, c.name, null)?.progs?.map { Triple(it.start * 1000, it.stop * 1000, it.title) }
+                        ?: repo.cachedEpg(ch)?.map { Triple(it.start, it.end, it.title) }.orEmpty())
+                        .firstOrNull { it.first > now0 && it.first < now0 + 12 * 3600_000 }?.let { cand += c to it }
+                }
+                val sport = Regex("(?i)\\bvs\\.?\\b|f[uú]tbol|liga|copa|nba|nfl|ufc|boxeo|final")
+                cand.sortedWith(compareByDescending<Pair<SavedItem, Triple<Long, Long, String>>> { sport.containsMatchIn(it.second.third) }
+                    .thenBy { it.second.first }).firstOrNull()?.let { (c, p) ->
+                    JSONObject().put("alert", false).put("mine", true).put("title", p.third).put("start", p.first).put("stop", p.second)
+                        .put("where", Names.channel(c.name)).put("link", GoogleTv.link(acc, c).toString())
+                }
+            }
+            if (fallback != null) o.put("next", fallback)
         }
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("data", o.toString()).apply()
         updateAll(app)
@@ -243,7 +259,7 @@ object HomeWidget {
             // Lo próximo: solo si todavía no terminó
             if (n != null && n.optLong("stop") > now) {
                 v.setViewVisibility(R.id.w_next, View.VISIBLE)
-                v.setTextViewText(R.id.w_next_icon, if (n.optBoolean("alert")) "🔔" else "✨")
+                v.setTextViewText(R.id.w_next_icon, when { n.optBoolean("alert") -> "🔔"; n.optBoolean("mine") -> "⏭"; else -> "✨" })
                 v.setTextViewText(R.id.w_next_title, n.optString("title"))
                 val start = n.optLong("start")
                 val whenTxt = if (start <= now) "EN VIVO" else "Hoy " +

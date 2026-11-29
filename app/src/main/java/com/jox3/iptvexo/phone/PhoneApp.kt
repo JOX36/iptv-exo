@@ -289,7 +289,8 @@ private fun PhoneShell(
     }
     // Widget del celular: se deja al día con lo que se ve (seguir viendo, favoritos)
     val widgetTick = repo.library.progressVersion.value + repo.library.favorites.size * 31 + (repo.library.recentChannels.firstOrNull()?.id?.hashCode() ?: 0) +
-        com.jox3.iptvexo.tv.data.Today.picks.value.size * 7 + com.jox3.iptvexo.tv.data.Today.alerts.size * 13
+        com.jox3.iptvexo.tv.data.Today.picks.value.size * 7 + com.jox3.iptvexo.tv.data.Today.alerts.size * 13 +
+        repo.epgVersion.value * 17   // cuando llega la guía, los canales del widget dejan de decir "Sin guía"
     LaunchedEffect(account.key, widgetTick) {
         kotlinx.coroutines.delay(3000)
         runCatching { com.jox3.iptvexo.phone.widget.HomeWidget.publish(context, repo, com.jox3.iptvexo.tv.data.Profiles.current?.name.orEmpty()) }
