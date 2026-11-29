@@ -100,7 +100,7 @@ object CloudSync {
                 lib.clearSent(chunk)
                 lib.updateCursor(res.cursor)
             } while ((res.more || changes.size > BATCH) && ++guard < 10)
-        }.onFailure { Log.w("Nube: ${it.message}") }
+        }.onFailure { if (it !is kotlinx.coroutines.CancellationException) Log.w("Nube: ${it.message}") }
     }
 
     private suspend fun pull(id: String, lib: LibraryStore, from: Long) {
@@ -123,7 +123,7 @@ object CloudSync {
             store.applyRemote(res.items)
             store.clearSent(changes)
             store.updateCursor(res.cursor)
-        }.onFailure { Log.w("Nube (perfiles): ${it.message}") }
+        }.onFailure { if (it !is kotlinx.coroutines.CancellationException) Log.w("Nube (perfiles): ${it.message}") }   // cancelada = se cambió de pantalla: no es error
     }
 
     /**
