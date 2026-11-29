@@ -26,6 +26,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -86,7 +88,8 @@ fun LiveVideo(live: LivePlayback, fullscreen: Boolean, onFullscreen: () -> Unit,
     // ¿Qué estoy viendo? (la IA mira la imagen)
     var whatSheet by remember { mutableStateOf(false) }
     val whatCh = live.current
-    if (whatSheet && whatCh != null) PlayerSheet({ whatSheet = false }) {
+    // En pantalla completa sale como los demás menús: panel translúcido a la izquierda con el video detrás
+    if (whatSheet && whatCh != null) androidx.compose.runtime.CompositionLocalProvider(LocalSidePanels provides (fullscreen || LocalSidePanels.current)) { PlayerSheet({ whatSheet = false }) {
         val wctx = LocalContext.current
         var ask by remember(whatCh.id) { mutableStateOf(0) }
         val res by produceState<Result<com.jox3.iptvexo.tv.player.FrameWatch.What>?>(null, whatCh.id, ask) {
@@ -94,7 +97,7 @@ fun LiveVideo(live: LivePlayback, fullscreen: Boolean, onFullscreen: () -> Unit,
             val now = repo?.cachedEpg(whatCh)?.let { repo.nowPlaying(it) }
             value = com.jox3.iptvexo.tv.player.FrameWatch.identify(wctx, whatCh.name, now?.label.orEmpty(), now?.description.orEmpty(), now?.episode.orEmpty())
         }
-        Column(Modifier.padding(horizontal = 22.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val r = res
             when {
                 r == null -> Text("✨ Mirando y escuchando…", style = PType.Label, color = Jx.Accent)
@@ -111,7 +114,7 @@ fun LiveVideo(live: LivePlayback, fullscreen: Boolean, onFullscreen: () -> Unit,
             }
             PButton("Preguntar de nuevo", Modifier.fillMaxWidth(), primary = false) { ask++ }
         }
-    }
+    } }
     val casting = LocalCast.current?.connectedTo != null
     Box(modifier.background(Color.Black)) {
         if (ch == null) {
