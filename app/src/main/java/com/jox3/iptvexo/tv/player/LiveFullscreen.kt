@@ -144,7 +144,7 @@ fun VideoLayer(live: LivePlayback, modifier: Modifier = Modifier) {
 private enum class Opt(val label: String, val hasPanel: Boolean) {
     Channels("Canales", true),
     // La guía va al principio, junto a Canales (antes quedaba fuera de la pantalla en el TV Box)
-    Programs("Guía", true),
+    Programs("Guía", false),   // abre la mini grilla (no un panel)
     // La IA mira la imagen y dice qué se está viendo (película, partido y marcador…)
     What("¿Qué estoy viendo?", true),
     // Ver el programa de ahora desde que empezó (si el canal guarda archivo; si no, lo explica)
@@ -206,6 +206,14 @@ fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
         delay(16); option?.let { o -> runCatching { optReqs.getValue(o).requestFocus() } }
     }
 
+    // Mini grilla de la guía (◀▶ con los controles ocultos, el botón GUÍA del control o la opción "Guía")
+    var grid by remember { mutableStateOf(false) }
+    fun openGrid() {
+        bars = false; option = null; inPanel = false; panelOpen = false
+        grid = true   // la grilla toma el foco sola al aparecer
+    }
+    fun closeGrid() { grid = false; focusRootTick++ }
+
     fun hideAll() {
         bars = false; option = null; inPanel = false; panelOpen = false
         runCatching { rootReq.requestFocus() }
@@ -215,6 +223,7 @@ fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
     /** Atrás, de adentro hacia afuera: panel → opciones → información → volver a la guía. */
     fun goBack() {
         when {
+            grid -> closeGrid()
             inPanel && option != null -> { panelOpen = false; focusOptTick++ }
             panelOpen && option != null -> panelOpen = false
             option != null || bars -> hideAll()
@@ -296,8 +305,9 @@ fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
                 when (val code = ev.nativeKeyEvent.keyCode) {
                     AndroidKey.KEYCODE_DPAD_UP, AndroidKey.KEYCODE_CHANNEL_UP -> { live.zap(+1); true }
                     AndroidKey.KEYCODE_DPAD_DOWN, AndroidKey.KEYCODE_CHANNEL_DOWN -> { live.zap(-1); true }
-                    AndroidKey.KEYCODE_DPAD_LEFT, AndroidKey.KEYCODE_DPAD_RIGHT,
-                    AndroidKey.KEYCODE_GUIDE, AndroidKey.KEYCODE_TV_INPUT -> { openOptions(Opt.Channels, enterPanel = true); true }
+                    // ▶ o GUÍA: la mini grilla (como en TiviMate); ◀: la lista de canales
+                    AndroidKey.KEYCODE_DPAD_RIGHT, AndroidKey.KEYCODE_GUIDE -> { openGrid(); true }
+                    AndroidKey.KEYCODE_DPAD_LEFT, AndroidKey.KEYCODE_TV_INPUT -> { openOptions(Opt.Channels, enterPanel = true); true }
                     AndroidKey.KEYCODE_DPAD_CENTER, AndroidKey.KEYCODE_ENTER, AndroidKey.KEYCODE_NUMPAD_ENTER,
                     AndroidKey.KEYCODE_INFO, AndroidKey.KEYCODE_MENU -> { openOptions(option ?: Opt.Channels); true }
                     AndroidKey.KEYCODE_MEDIA_PLAY_PAUSE, AndroidKey.KEYCODE_MEDIA_PAUSE, AndroidKey.KEYCODE_MEDIA_PLAY -> {
@@ -428,6 +438,7 @@ fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
                                 when (opt) {
                                     Opt.Favorite -> lib.toggleFavorite(SavedItem("live", ch.id, ch.name, ch.logo, categoryId = ch.categoryId))
                                     Opt.Reload -> live.reload()
+                                    Opt.Programs -> openGrid()
                                     Opt.Restart -> {
                                         val now = System.currentTimeMillis()
                                         val cur = repo.cachedEpg(ch)?.firstOrNull { now in it.start until it.end }
@@ -451,6 +462,8 @@ fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
                 style = Type.Small, color = Jx.Muted)
             }
         }
+
+        if (grid) TvMiniGuide(live, repo, onClose = { closeGrid() })
 
         if (digits.isNotEmpty()) {
             Text(digits, style = Type.Hero, color = Jx.Text,
