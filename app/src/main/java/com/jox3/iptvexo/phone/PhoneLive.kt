@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -144,27 +145,34 @@ fun LiveVideo(live: LivePlayback, fullscreen: Boolean, onFullscreen: () -> Unit,
         if (controls) {
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x99000000), Color.Transparent, Color.Transparent, Color(0xB3000000)))))
             if (fullscreen) {
-                // Arriba, como en la TV: logo y nombre del canal, su categoría y la guía (AHORA / DESPUÉS)
-                Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.Top) {
-                    RoundIcon(R.drawable.ic_back, "Salir de pantalla completa", onClick = onBack)
-                    RemoteImage(ch.logo, ch.name, Modifier.padding(start = 4.dp, top = 2.dp).size(width = 64.dp, height = 44.dp)
-                        .clip(RoundedCornerShape(10.dp)).background(Color(0x66101722)).padding(4.dp),
-                        scale = androidx.compose.ui.layout.ContentScale.Fit)
-                    Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(ch.name, style = PType.H2, color = Jx.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false))
-                            Text("EN VIVO", style = PType.Tiny, color = Color.White,
-                                modifier = Modifier.background(Jx.Live, RoundedCornerShape(6.dp)).padding(horizontal = 7.dp, vertical = 2.dp))
-                            if (live.quality.isNotEmpty()) Text(live.quality, style = PType.Tiny, color = Jx.Accent)
+                // Arriba a la izquierda, en un recuadro de vidrio: canal, EN VIVO, lo que dan ahora y lo que sigue
+                Row(Modifier.align(Alignment.TopStart).padding(start = 10.dp, top = 8.dp), verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassIcon(R.drawable.ic_back, "Salir de pantalla completa", onClick = onBack)
+                    Row(Modifier.widthIn(max = 400.dp).glass(14.dp).padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 9.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        RemoteImage(ch.logo, ch.name, Modifier.size(width = 48.dp, height = 34.dp).clip(RoundedCornerShape(8.dp))
+                            .background(Color(0x33FFFFFF)).padding(3.dp), scale = androidx.compose.ui.layout.ContentScale.Fit)
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Text(ch.name, style = PType.Label, color = Jx.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false))
+                                Text("EN VIVO", style = PType.Tiny, color = Color.White,
+                                    modifier = Modifier.background(Jx.Live, RoundedCornerShape(5.dp)).padding(horizontal = 5.dp, vertical = 1.dp))
+                                if (live.quality.isNotEmpty()) Text(live.quality, style = PType.Tiny, color = Jx.Accent)
+                            }
+                            if (repo != null) FullscreenEpg(ch, repo)
+                            else if (live.group.isNotBlank()) Text(live.group, style = PType.Tiny, color = Jx.Muted, maxLines = 1)
                         }
-                        if (live.group.isNotBlank()) Text(live.group, style = PType.Tiny, color = Jx.Muted, maxLines = 1)
-                        if (repo != null) FullscreenEpg(ch, repo, Modifier.padding(top = 4.dp))
                     }
-                    RoundIcon(R.drawable.tv_ic_search, "¿Qué estoy viendo?") { whatSheet = true; controls = false }
+                }
+                // Arriba a la derecha: ¿Qué estoy viendo?, Chromecast, ventana flotante y bloquear (en una cápsula)
+                Row(Modifier.align(Alignment.TopEnd).padding(end = 10.dp, top = 8.dp).glass(22.dp).padding(horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    RoundIcon(R.drawable.ic_sparkles, "¿Qué estoy viendo?", size = 40.dp, tint = Jx.Accent) { whatSheet = true; controls = false }
                     CastButton { castSheet = true }
                     PipButton()
-                    RoundIcon(R.drawable.ic_lock_open, "Bloquear pantalla") { locked = true; controls = false }
+                    RoundIcon(R.drawable.ic_lock_open, "Bloquear pantalla", size = 40.dp, iconSize = 18.dp) { locked = true; controls = false }
                 }
             } else {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -176,25 +184,30 @@ fun LiveVideo(live: LivePlayback, fullscreen: Boolean, onFullscreen: () -> Unit,
                     PipButton()
                 }
             }
-            Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(36.dp), verticalAlignment = Alignment.CenterVertically) {
-                RoundIcon(R.drawable.ic_prev, "Canal anterior", bg = Color(0x80070A0F)) { live.zap(-1); touched = System.currentTimeMillis() }
+            Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(if (fullscreen) 28.dp else 32.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                GlassIcon(R.drawable.ic_prev, "Canal anterior", size = 44.dp) { live.zap(-1); touched = System.currentTimeMillis() }
                 val playing = live.player?.isPlaying == true || live.playingNow
                 RoundIcon(if (playing) R.drawable.ic_pause else R.drawable.ic_play, if (playing) "Pausa" else "Reproducir",
-                    size = 58.dp, bg = Color(0xEEEAF4FA), tint = Jx.Bg, iconSize = 24.dp) {
+                    size = if (fullscreen) 56.dp else 52.dp, bg = Jx.Accent, tint = Jx.OnAccent, iconSize = 24.dp) {
                     live.player?.let { if (it.isPlaying) it.pause() else it.play() }; touched = System.currentTimeMillis()
                 }
-                RoundIcon(R.drawable.ic_next, "Canal siguiente", bg = Color(0x80070A0F)) { live.zap(+1); touched = System.currentTimeMillis() }
+                GlassIcon(R.drawable.ic_next, "Canal siguiente", size = 44.dp) { live.zap(+1); touched = System.currentTimeMillis() }
             }
-            Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 12.dp, end = 4.dp, bottom = if (fullscreen) 10.dp else 4.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                // En pantalla completa, las mismas opciones del reproductor en vivo de la TV
-                if (fullscreen) LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    liveOptions(isFavorite).forEach { (key, label, icon) ->
-                        item(key = key) { OverlayPill(label, icon) { touched = System.currentTimeMillis(); onOption(key) } }
+            if (fullscreen) {
+                // Abajo al centro: las 4 que más se usan con su nombre, y "Más" para el resto
+                Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp).glass(18.dp).padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    DOCK.forEach { (key, label, icon) ->
+                        DockItem(label, icon, highlight = key == "record") { touched = System.currentTimeMillis(); onOption(key) }
                     }
-                } else Spacer(Modifier.weight(1f))
-                RoundIcon(R.drawable.ic_fullscreen, if (fullscreen) "Salir de pantalla completa" else "Pantalla completa",
-                    onClick = if (fullscreen) onBack else onFullscreen)
+                    DockItem("Más", R.drawable.ic_more) { touched = System.currentTimeMillis(); onOption("more") }
+                }
+                GlassIcon(R.drawable.ic_fullscreen_exit, "Salir de pantalla completa", Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 14.dp),
+                    onClick = onBack)
+            } else {
+                RoundIcon(R.drawable.ic_fullscreen, "Pantalla completa", Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 4.dp),
+                    onClick = onFullscreen)
             }
         }
     }
@@ -448,10 +461,17 @@ internal fun liveOptions(favorite: Boolean): List<Triple<String, String, Int>> =
 
 /** Hojas de opciones del canal en vivo. */
 @Composable
-fun LiveSheets(live: LivePlayback, repo: TvRepo, sheet: String?, onDismiss: () -> Unit) {
+fun LiveSheets(live: LivePlayback, repo: TvRepo, sheet: String?, onOpen: (String) -> Unit = {}, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val ch = live.current
     when (sheet) {
+        "more" -> MoreSheet(ch != null && repo.library.isFavorite("live", ch.id), onPick = { key ->
+            when (key) {
+                "fav" -> ch?.let { repo.library.toggleFavorite(SavedItem("live", it.id, it.name, it.logo, categoryId = it.categoryId)) }
+                "reload" -> { live.reload(); onDismiss() }
+                else -> onOpen(key)
+            }
+        }, onDismiss = onDismiss)
         "audio" -> TrackSheet(live.player, live.tracksVersion, androidx.media3.common.C.TRACK_TYPE_AUDIO, onDismiss)
         "subs" -> TrackSheet(live.player, live.tracksVersion, androidx.media3.common.C.TRACK_TYPE_TEXT, onDismiss)
         "picture" -> PictureSheet(live.resizeMode, { live.resizeMode = it }, onDismiss)
@@ -530,10 +550,12 @@ fun LiveFullscreenPhone(live: LivePlayback, repo: TvRepo, onBack: () -> Unit) {
                 else -> sheet = key
             }
         })
-    androidx.compose.runtime.CompositionLocalProvider(LocalSidePanels provides true) { LiveSheets(live, repo, sheet) { sheet = null } }
+    androidx.compose.runtime.CompositionLocalProvider(LocalSidePanels provides true) {
+        LiveSheets(live, repo, sheet, onOpen = { sheet = it }) { sheet = null }
+    }
 }
 
-/** "AHORA hh–hh Título" + avance + "DESPUÉS hh Título" sobre el video. */
+/** Lo que dan ahora, su avance con cuánto falta y lo que sigue (compacto, dentro del recuadro de vidrio). */
 @Composable
 private fun FullscreenEpg(ch: Channel, repo: TvRepo, modifier: Modifier = Modifier) {
     val version by repo.epgVersion
@@ -541,19 +563,83 @@ private fun FullscreenEpg(ch: Channel, repo: TvRepo, modifier: Modifier = Modifi
     val list = epg.orEmpty()
     val now = repo.nowPlaying(list) ?: return
     val next = repo.nextAfter(list, now)
-    Column(modifier.width(420.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier.widthIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(now.label, style = PType.Small, color = Jx.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("AHORA", style = PType.Eyebrow, color = Jx.Accent)
-            Text("${clock(now.start)} – ${clock(now.end)}", style = PType.Tiny, color = Jx.TextSoft)
-            Text(now.label, style = PType.Label, color = Jx.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Box(Modifier.weight(1f).height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x33FFFFFF))) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth(now.progress()).background(Jx.Accent))
+            }
+            val left = ((now.end - System.currentTimeMillis()) / 60_000L).coerceAtLeast(0)
+            Text(if (left >= 60) "quedan ${left / 60} h ${left % 60}" else "quedan $left min", style = PType.Tiny, color = Jx.Muted)
         }
-        Box(Modifier.width(300.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x40FFFFFF))) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(now.progress()).background(Jx.Accent))
-        }
-        if (next != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("DESPUÉS", style = PType.Eyebrow, color = Jx.Muted)
-            Text(clock(next.start), style = PType.Tiny, color = Jx.TextSoft)
-            Text(next.label, style = PType.Small, color = Jx.TextSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (next != null) Text("Después ${clock(next.start)} · ${next.label}", style = PType.Tiny, color = Jx.Muted,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Las 4 opciones que se ven en el dock (el resto va en "Más"). */
+private val DOCK = listOf(
+    Triple("channels", "Canales", R.drawable.tv_ic_list),
+    Triple("guide", "Guía", R.drawable.tv_ic_live),
+    Triple("info", "Info", R.drawable.tv_ic_info),
+    Triple("record", "Grabar", R.drawable.ic_record),
+)
+
+/** Vidrio oscuro translúcido con borde fino (el estilo de los controles sobre el video). */
+fun Modifier.glass(radius: androidx.compose.ui.unit.Dp): Modifier = this
+    .clip(RoundedCornerShape(radius))
+    .background(Color(0xA8080C12))
+    .border(1.dp, Color(0x1AFFFFFF), RoundedCornerShape(radius))
+
+/** Botón redondo de vidrio. */
+@Composable
+fun GlassIcon(icon: Int, description: String, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 38.dp,
+              tint: Color = Jx.Text, onClick: () -> Unit) {
+    Box(modifier.size(size).clip(androidx.compose.foundation.shape.CircleShape).background(Color(0xA8080C12))
+        .border(1.dp, Color(0x1AFFFFFF), androidx.compose.foundation.shape.CircleShape).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center) {
+        androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(icon), description, Modifier.size(size * 0.45f), tint = tint)
+    }
+}
+
+/** Botón del dock: ícono con su nombre chico debajo. */
+@Composable
+private fun DockItem(label: String, icon: Int, highlight: Boolean = false, onClick: () -> Unit) {
+    Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(icon), null, Modifier.size(20.dp),
+            tint = if (highlight) Jx.Live else Jx.Text)
+        Text(label, style = PType.Tiny, color = Jx.TextSoft, maxLines = 1)
+    }
+}
+
+/** "Más": las demás opciones en cuadrícula (panel translúcido a la izquierda). */
+@Composable
+private fun MoreSheet(favorite: Boolean, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    val items = listOf(
+        Triple("audio", "Audio", R.drawable.ic_audio),
+        Triple("subs", "Subtítulos", R.drawable.ic_subs),
+        Triple("picture", "Imagen", R.drawable.ic_resize),
+        Triple("pickguide", "Elegir guía", R.drawable.ic_guide),
+        Triple("fav", if (favorite) "En favoritos" else "Favorito", if (favorite) R.drawable.tv_ic_star_filled else R.drawable.tv_ic_star),
+        Triple("reload", "Recargar", R.drawable.tv_ic_restart),
+    )
+    PlayerSheet(onDismiss) {
+        Text("Más opciones", style = PType.H2, color = Jx.Text, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp))
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items.chunked(3).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { (key, label, icon) ->
+                        Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(Color(0x14FFFFFF))
+                            .clickable { onPick(key) }.padding(vertical = 14.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(icon), null, Modifier.size(22.dp),
+                                tint = if (key == "fav" && favorite) Color(0xFFF5B83D) else Jx.Text)
+                            Text(label, style = PType.Small, color = Jx.TextSoft, maxLines = 1)
+                        }
+                    }
+                }
+            }
         }
     }
 }
