@@ -36,7 +36,7 @@ def get(path):
         return json.load(r)
 
 
-def main(out):
+def main(out, existing=None, allow_full=False):
     channels = get("channels.json")
     logos = get("logos.json")
     best = {}
@@ -62,13 +62,32 @@ def main(out):
             k = key(n)
             if len(k) >= 2 and k not in table:
                 table[k] = url
+    # Solo se escribe lo que cambió respecto a lo que ya está en el servidor (el plan gratis de
+    # Cloudflare permite 100.000 filas escritas al día; cargar todo de nuevo gasta ~60.000)
+    old = {}
+    if existing:
+        try:
+            data = json.load(open(existing))
+            for block in (data if isinstance(data, list) else [data]):
+                for r in block.get("results", []):
+                    old[r["k"]] = r["url"]
+        except Exception as e:
+            print("No se pudo leer lo que ya hay:", e)
+            if not allow_full:
+                raise SystemExit("Sin la lista actual no se carga todo de nuevo (gastaría el cupo del día). Usa --completo si es a propósito.")
+    changed = [(k, u) for k, u in table.items() if old.get(k) != u]
+    gone = [k for k in old if k not in table]
     with open(out, "w") as f:
-        f.write("DELETE FROM logos;\n")
-        rows = list(table.items())
-        for i in range(0, len(rows), 400):
-            vals = ",".join("('%s','%s')" % (k.replace("'", "''"), u.replace("'", "''")) for k, u in rows[i:i + 400])
+        for i in range(0, len(gone), 400):
+            f.write("DELETE FROM logos WHERE k IN (%s);\n" % ",".join("'%s'" % k.replace("'", "''") for k in gone[i:i + 400]))
+        for i in range(0, len(changed), 400):
+            vals = ",".join("('%s','%s')" % (k.replace("'", "''"), u.replace("'", "''")) for k, u in changed[i:i + 400])
             f.write(f"INSERT OR REPLACE INTO logos (k, url) VALUES {vals};\n")
-    print(f"{len(table)} claves, {len(best)} logos")
+        if not changed and not gone:
+            f.write("SELECT 1;\n")
+    print(f"{len(table)} claves, {len(best)} logos · en el servidor {len(old)} · a escribir {len(changed)} nuevas o cambiadas, {len(gone)} a borrar")
+    if len(changed) + len(gone) > 40000 and not allow_full:
+        raise SystemExit("Demasiados cambios de una vez (gastaría el cupo del día). Revisa o usa --completo.")
     # Pruebas rápidas de la clave
     for a, b in [("ARGENTINA: TYC SPORTS #2 • HD", "tycsports2"), ("CO | Caracol TV FHD", "caracol"), ("ESPN Premium HD", "espnpremium")]:
         assert key(a) == b, (a, key(a))
@@ -77,4 +96,5 @@ def main(out):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else "logos.sql")
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    main(args[0] if args else "logos.sql", args[1] if len(args) > 1 else None, "--completo" in sys.argv)
