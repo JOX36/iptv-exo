@@ -186,7 +186,7 @@ fun HomeScreen(repo: TvRepo, nav: Nav, host: TvHost) {
             }
         }
         if (recents.isNotEmpty()) item(key = "recent") {
-            val chans = recents.mapIndexed { i, s -> Channel(s.id, s.name, s.image, s.categoryId, i + 1) }
+            val chans = recents.mapIndexed { i, s -> Channel(s.id, s.name, s.image.ifBlank { com.jox3.iptvexo.tv.data.ChannelLogos.known(s.name) }, s.categoryId, i + 1) }
             ShelfRow("Canales recientes") {
                 itemsIndexed(chans, key = { _, c -> "c" + c.id }) { i, c ->
                     LiveCard(c, repo, onClick = { live.playFullscreen(chans, i, "Recientes") })

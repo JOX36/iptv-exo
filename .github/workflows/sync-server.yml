@@ -115,6 +115,9 @@ jobs:
           curl -sS -X POST "$U/v1/ai/what2" -H 'content-type: application/json' --data @/tmp/what3.json | tee /tmp/ai7.json; echo
           if grep -q '"ok":true' /tmp/ai7.json && grep -q '"heard":true' /tmp/ai7.json; then echo "::notice::Con audio: $(head -c 250 /tmp/ai7.json)"
           else echo "::warning::Con audio no respondió: $(head -c 300 /tmp/ai7.json)"; fi
+          # Logos de canales: responde (aunque la tabla esté vacía)
+          curl -sS -X POST "$U/v1/logos" -H 'content-type: application/json' -d '{"k":["espn","tycsports"]}' | tee /tmp/logos.json; echo
+          grep -q '"logos"' /tmp/logos.json || { echo "::error::/v1/logos no responde"; exit 1; }
           # Saltar créditos: en la hoja de prueba los créditos empiezan en la foto 6
           printf '{"kind":"credits","n":"Serie de prueba","count":10,"step":4,"imgs":["%s"]}' "$(base64 -w0 test/credits.jpg)" > /tmp/skip.json
           curl -sS -X POST "$U/v1/ai/skip" -H 'content-type: application/json' --data @/tmp/skip.json | tee /tmp/skipr.json; echo

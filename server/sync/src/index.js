@@ -63,6 +63,7 @@ export default {
       if (url.pathname === "/v1/ai/what2" && req.method === "POST") return await aiWhat2(req, env);
       if (url.pathname === "/v1/ai/pick" && req.method === "POST") return await aiPick(req, env);
       if (url.pathname === "/v1/ai/skip" && req.method === "POST") return await aiSkip(req, env);
+      if (url.pathname === "/v1/logos" && req.method === "POST") return await logosGet(req, env);
       // Puntajes de estabilidad compartidos (ver stab.js)
       if (url.pathname === "/v1/stab" && req.method === "POST") return await stabPost(req, env);
       if (url.pathname === "/v1/stab/get" && req.method === "POST") return await stabGet(req, env);
@@ -457,4 +458,24 @@ ${media?.cast ? `<div class="cast">🎭 ${esc(media.cast)}</div>` : ""}
 <small>Si no abre: entra a JOX3 TV → 👥 Ver juntos → escribe el código.</small>
 </main></body></html>`;
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+}
+
+
+// ───────────────────────── Logos de canales ─────────────────────────
+// POST /v1/logos { k: [clave, …] } → { logos: { clave: enlace } } (solo las que existen).
+// La tabla la llena la tarea "Logos de canales" de GitHub (tools/logos.py) con la base de iptv-org.
+async function logosGet(req, env) {
+  let b;
+  try { b = await req.json(); } catch { return new Response(JSON.stringify({ error: "json inválido" }), { status: 400, headers: { "content-type": "application/json" } }); }
+  const keys = [...new Set((Array.isArray(b.k) ? b.k : []).map((x) => String(x || "")).filter((x) => /^[a-z0-9]{2,60}$/.test(x)))].slice(0, 300);
+  const out = {};
+  for (let i = 0; i < keys.length; i += 90) {
+    const part = keys.slice(i, i + 90);
+    const q = `SELECT k, url FROM logos WHERE k IN (${part.map((_, j) => "?" + (j + 1)).join(",")})`;
+    try {
+      const { results } = await env.DB.prepare(q).bind(...part).all();
+      for (const r of results || []) out[r.k] = r.url;
+    } catch (e) { /* tabla aún sin crear */ }
+  }
+  return new Response(JSON.stringify({ logos: out }), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
 }
