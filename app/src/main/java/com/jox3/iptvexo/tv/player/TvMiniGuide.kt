@@ -144,7 +144,9 @@ fun TvMiniGuide(live: LivePlayback, repo: TvRepo, onClose: () -> Unit) {
                         AndroidKey.KEYCODE_DPAD_LEFT -> {
                             val cur = selectedIn(row)
                             val prev = rowEpg(row).filter { it.end <= (cur?.start ?: cursor) }.maxByOrNull { it.start }
-                            moveTo(if (prev != null && prev.end > lower) maxOf(prev.start, lower) else floorHalf(cursor - 1) ); true
+                            // Si el anterior es el de ahora, el momento elegido es "ahora" (no su comienzo): al bajar
+                            // a otros canales se eligen sus programas en vivo, no los que ya pasaron
+                            moveTo(if (prev != null && prev.end > lower) maxOf(focusTime(prev), lower) else floorHalf(cursor - 1)); true
                         }
                         AndroidKey.KEYCODE_DPAD_UP -> { if (row > 0) row--; true }
                         AndroidKey.KEYCODE_DPAD_DOWN -> { if (row < channels.lastIndex) row++; true }
@@ -164,7 +166,8 @@ fun TvMiniGuide(live: LivePlayback, repo: TvRepo, onClose: () -> Unit) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(sel?.label ?: ch.name, style = Type.H2, color = Jx.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val status = when {
-                        sel == null -> "${ch.name} · sin guía · OK: ver el canal"
+                        sel == null && rowEpg(row).isEmpty() -> "${ch.name} · sin guía · OK: ver el canal"
+                        sel == null -> "${ch.name} · la guía no tiene nada a esta hora · OK: ver el canal"
                         now in sel.start until sel.end -> "${ch.name} · ${hm(sel.start)}–${hm(sel.end)} · EN VIVO · OK: ver"
                         sel.start > now -> "${ch.name} · ${hm(sel.start)}–${hm(sel.end)} · " +
                             (if (Reminders.has(ctx, repo.api.account, ch, sel)) "🔔 Te aviso · OK: quitar aviso" else "OK: avisarme")
