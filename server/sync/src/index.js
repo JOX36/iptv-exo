@@ -515,7 +515,6 @@ async function segmentsGet(url, ctx) {
     if (r.ok) {
       ok = true;
       const j = await r.clone().json();
-      out.keys = Object.keys(j).slice(0, 12);
       const pick = (arr) => (Array.isArray(arr) && arr.length ? arr[0] : null);
       const it = pick(j.intro);
       const cr = pick(j.credits);
