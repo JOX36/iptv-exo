@@ -315,7 +315,8 @@ class XtreamApi(val account: Account) {
                         id = o.optString("id"),
                         season = season,
                         num = o.optInt("episode_num", list.size + 1),
-                        title = o.optString("title", "").trim(),
+                        // "Los Simpson - S04E01 - Kampamento Krusty" → "Kampamento Krusty" (igual que Android)
+                        title = Names.episodeTitle(o.optString("title", ""), info.str("name")),
                         plot = epInfo.str("plot"),
                         image = epInfo.str("movie_image", "cover_big"),
                         duration = epInfo.str("duration"),

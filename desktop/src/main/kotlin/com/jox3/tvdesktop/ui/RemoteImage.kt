@@ -69,7 +69,11 @@ object Images {
     }
 
     private fun download(url: String): ByteArray? {
-        val req = Request.Builder().url(url).header("User-Agent", Net.API_USER_AGENT).build()
+        // Wikipedia/Wikimedia (de ahí salen muchos logos) rechaza clientes sin nombre: se identifica
+        val host = runCatching { java.net.URI(url).host.orEmpty() }.getOrDefault("")
+        val ua = if (host.endsWith("wikimedia.org") || host.endsWith("wikipedia.org"))
+            "JOX3TV/1.0 (https://github.com/JOX36/iptv-exo) okhttp" else Net.API_USER_AGENT
+        val req = Request.Builder().url(url).header("User-Agent", ua).build()
         Net.api.newCall(req).execute().use { r ->
             if (!r.isSuccessful) return null
             val body = r.body ?: return null
@@ -102,7 +106,13 @@ fun RemoteImage(
     modifier: Modifier = Modifier,
     scale: ContentScale = ContentScale.Fit,
 ) {
-    val img by produceState(Images.cached(url), url) { if (value == null) value = Images.load(url) }
+    val img by produceState(Images.cached(url), url) {
+        if (value == null) value = Images.load(url)
+        // El logo del servidor no cargó (enlace roto): el que se encontró por el nombre del canal (igual que Android)
+        // (solo enlaces de logos de canales: las carátulas de películas y series no se cambian)
+        if (value == null) com.jox3.tvdesktop.data.ChannelLogos.altFor(url).takeIf { it.isNotEmpty() && it != url }
+            ?.let { value = Images.load(it) }
+    }
     Box(modifier.background(Jx.SurfaceHi), contentAlignment = Alignment.Center) {
         val i = img
         if (i != null) Image(i, contentDescription = name, contentScale = scale, modifier = Modifier.matchParentSize())

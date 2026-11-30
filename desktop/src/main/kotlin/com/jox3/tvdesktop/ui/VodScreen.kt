@@ -683,7 +683,7 @@ fun episodeSession(repo: TvRepo, series: Series, poster: String, all: List<Episo
                    onPlay: (VodSession, Long) -> Unit): VodSession {
     val idx = all.indexOfFirst { it.id == ep.id }
     val next = all.getOrNull(idx + 1)
-    val label = "T${ep.season} E${ep.num}" + if (ep.title.isNotBlank() && !ep.title.contains(series.name, true)) " · ${ep.title}" else ""
+    val label = "T${ep.season} E${ep.num}" + if (ep.title.isNotBlank()) " · ${ep.title}" else ""
     return VodSession(
         // Mismo nombre que guarda la app Android ("Serie · T1E2 - Título"): se comparte en la nube
         item = SavedItem("episode", ep.id, episodeName(series.name, ep), poster, ext = ep.ext, seriesId = series.id, categoryId = series.categoryId),

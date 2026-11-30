@@ -257,6 +257,8 @@ class TvRepo(val api: XtreamApi, val library: LibraryStore) {
                 // Primero lo guardado en el equipo (al instante); si es de hace más de 6 h, se renueva aparte
                 CatalogCache.load(api.account)?.let { saved ->
                     index = saved
+                    // Logos de reemplazo para los canales del catálogo guardado (por si sus enlaces están rotos)
+                    ChannelLogos.warm(saved.channels.map { it.name })
                     if ((CatalogCache.age(api.account) ?: Long.MAX_VALUE) > CatalogCache.REFRESH_AGE) indexScope.launch { runCatching { download() } }
                     return@async saved
                 }
