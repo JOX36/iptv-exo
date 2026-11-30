@@ -510,9 +510,12 @@ async function segmentsGet(url, ctx) {
       headers: { "accept": "application/json", "user-agent": "JOX3TV/1.0 (https://github.com/JOX36/iptv-exo)" },
       cf: { cacheTtl: 0 },
     });
+    out.st = r.status;
+    if (!r.ok) out.why = (await r.text()).slice(0, 160);
     if (r.ok) {
       ok = true;
-      const j = await r.json();
+      const j = await r.clone().json();
+      out.keys = Object.keys(j).slice(0, 12);
       const pick = (arr) => (Array.isArray(arr) && arr.length ? arr[0] : null);
       const it = pick(j.intro);
       const cr = pick(j.credits);
@@ -526,7 +529,7 @@ async function segmentsGet(url, ctx) {
     } else if (r.status === 404) {
       ok = true; // no está en la base: también se guarda (menos tiempo)
     }
-  } catch (err) { /* sin respuesta: no se guarda */ }
+  } catch (err) { out.why = String(err).slice(0, 160); }
   const body = JSON.stringify(out);
   if (ok) {
     // Lo encontrado se guarda 7 días; lo no encontrado, 1 día (por si alguien lo agrega)
