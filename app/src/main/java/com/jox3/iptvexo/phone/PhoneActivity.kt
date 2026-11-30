@@ -185,8 +185,14 @@ class PhoneActivity : ComponentActivity() {
         showLastCrash()
     }
 
+    override fun onPause() {
+        com.jox3.iptvexo.CrashReporter.visible(this, false)
+        super.onPause()
+    }
+
     override fun onResume() {
         super.onResume()
+        com.jox3.iptvexo.CrashReporter.visible(this, true)
         updater.onResume()
     }
 
@@ -215,7 +221,16 @@ class PhoneActivity : ComponentActivity() {
 
     private fun showLastCrash() {
         val crash = App.takeLastCrash(this)
-        if (crash.isEmpty()) return
+        val exit = com.jox3.iptvexo.CrashReporter.checkLastExit(this, javaCrash = crash.isNotEmpty())
+        com.jox3.iptvexo.CrashReporter.upload(this)
+        if (crash.isEmpty()) {
+            if (exit != null) android.app.AlertDialog.Builder(this)
+                .setTitle("La app se cerró la última vez")
+                .setMessage("Causa: $exit\n\nSe envió el reporte para revisarlo.")
+                .setPositiveButton("Entendido", null)
+                .show()
+            return
+        }
         val ffmpegOff = !PlayerSafety.ffmpegAllowed(this)
         val msg = (if (ffmpegOff) "El audio avanzado (FFmpeg) se desactivó para evitar que vuelva a pasar. " +
             "Se volverá a activar solo con la próxima actualización.\n\n" else "") + "Detalle técnico:\n" + crash.take(1500)

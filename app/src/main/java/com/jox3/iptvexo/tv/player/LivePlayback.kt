@@ -161,6 +161,7 @@ class LivePlayback(private val context: Context, private val repo: TvRepo) {
 
     /** Reproduce el canal (en la vista previa, o en pantalla completa si ya lo está). */
     fun play(ch: Channel, list: List<Channel>, groupName: String) {
+        com.jox3.iptvexo.CrashReporter.crumb("En vivo: " + ch.name)
         beforePlay()
         channels = list
         group = groupName

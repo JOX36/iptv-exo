@@ -66,6 +66,7 @@ export default {
       if (url.pathname === "/v1/logos" && req.method === "POST") return await logosGet(req, env);
       if (url.pathname === "/v1/segments" && req.method === "GET") return await segmentsGet(url, ctx);
       // Puntajes de estabilidad compartidos (ver stab.js)
+      if (url.pathname === "/v1/errors" && req.method === "POST") return await errorsPost(req, env);
       if (url.pathname === "/v1/stab" && req.method === "POST") return await stabPost(req, env);
       if (url.pathname === "/v1/stab/get" && req.method === "POST") return await stabGet(req, env);
       const inv = url.pathname.match(/^\/v\/(\d{6})$/);
@@ -536,4 +537,30 @@ async function segmentsGet(url, ctx) {
     ctx.waitUntil(cache.put(cacheKey, new Response(body, { headers: { ...head, "cache-control": `public, max-age=${ttl}` } })));
   }
   return new Response(body, { headers: head });
+}
+
+// Cierres y errores que manda la app (ya limpios de datos privados). Máximo 10 por envío.
+async function errorsPost(req, env) {
+  let body;
+  try { body = await req.json(); } catch { return json({ error: "json" }, 400); }
+  const items = Array.isArray(body?.items) ? body.items.slice(0, 10) : [];
+  if (!items.length) return json({ error: "items" }, 400);
+  const str = (v, n) => String(v ?? "").slice(0, n);
+  const now = Date.now();
+  const stmts = [];
+  for (const e of items) {
+    const sig = str(e.sig, 200), ver = str(e.ver, 40), device = str(e.device, 80);
+    if (!sig || !device) continue;
+    const t = Number(e.time) > 0 ? Math.min(Number(e.time), now) : now;
+    stmts.push(env.DB.prepare(
+      `INSERT INTO app_errors (sig, ver, device, android, tv, fatal, type, msg, ram, doing, trace, n, first, ts)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12, ?12)
+       ON CONFLICT (sig, ver, device) DO UPDATE SET n = n + 1, ts = MAX(ts, excluded.ts),
+         msg = excluded.msg, ram = excluded.ram, doing = excluded.doing, trace = excluded.trace`
+    ).bind(sig, ver, device, str(e.android, 40), e.tv ? 1 : 0, e.fatal ? 1 : 0, str(e.type, 120),
+           str(e.msg, 300), str(e.ram, 200), str(e.doing, 120), str(e.trace, 4000), t));
+  }
+  if (!stmts.length) return json({ error: "items" }, 400);
+  await env.DB.batch(stmts);
+  return json({ ok: true, n: stmts.length });
 }
