@@ -1,5 +1,6 @@
 package com.jox3.iptvexo.tv.player
 
+import kotlinx.coroutines.launch
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -133,10 +134,44 @@ class VodPlayback(private val context: Context, private val lib: LibraryStore) {
         // Por seguridad: los créditos nunca están antes del 60 % del capítulo
         duration > 0 && creditsAt > duration * 0.6 && position >= creditsAt && position < duration - 1500
 
+    /** Tras saltar la intro, unos segundos se puede volver atrás (por si se comió algo). */
+    var undoVisible by mutableStateOf(false); private set
+    private var undoTo = -1L
+
     fun skipIntro() {
         val r = intro ?: return
-        exo?.seekTo(r.last)
-        position = r.last
+        // Medio segundo antes del final: mejor ver un poco de intro que perder parte del capítulo
+        val to = (r.last - 400).coerceAtLeast(position)
+        undoTo = position
+        exo?.seekTo(to)
+        position = to
+        undoVisible = true
+        main.removeCallbacks(hideUndo); main.postDelayed(hideUndo, 6_000)
+    }
+
+    private val hideUndo = Runnable { undoVisible = false }
+
+    /** "↩ Volver": regresa a donde estaba antes de saltar. */
+    fun undoSkip() {
+        if (undoTo < 0) return
+        exo?.seekTo(undoTo); position = undoTo
+        undoTo = -1; undoVisible = false
+    }
+
+    private val lookupScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
+    private var lookedUpFor = ""
+
+    /** Pide a TheIntroDB los tiempos exactos de este capítulo (una vez, al conocer la duración). */
+    private fun lookupCommunity(cur: VodItem, dur: Long) {
+        if (lookedUpFor == cur.id || dur <= 0 || cur.resume.kind != "episode" || !skip.detectEnabled) return
+        lookedUpFor = cur.id
+        val m = Regex("^T(\\d+)E(\\d+)").find(cur.title.trim()) ?: return
+        val season = m.groupValues[1].toInt(); val episode = m.groupValues[2].toInt()
+        lookupScope.launch {
+            val t = runCatching { com.jox3.iptvexo.tv.player.skip.SkipCommunity.lookup(context, cur.fav.name, season, episode, dur) }.getOrNull()
+                ?: return@launch
+            if (item?.id == cur.id) skip.applyExternal(cur.id, t.introStart, t.introEnd, t.creditsStart)
+        }
     }
 
     fun watchCredits() { creditsDismissed = true }
@@ -267,7 +302,7 @@ class VodPlayback(private val context: Context, private val lib: LibraryStore) {
         // Intro y créditos: cerrar el análisis del capítulo anterior y empezar el de este
         skip.end()
         skip.begin(if (it.resume.kind == "episode") it.id else null, it.resume.seriesId, it.season, it.fav.name, allowListen = !it.noHistory)
-        creditsDismissed = false; skipNotice = ""
+        creditsDismissed = false; skipNotice = ""; undoVisible = false; undoTo = -1
         if (!it.noHistory) lib.rememberPlayback(it.resume)
         retries = 0
         failed = false; ended = false; quality = ""
@@ -344,6 +379,7 @@ class VodPlayback(private val context: Context, private val lib: LibraryStore) {
             if (now - lastSave > 10_000) { lastSave = now; saveProgress() }
             if (sleepAt > 0 && now >= sleepAt) { sleepAt = 0L; sleepFired = true; p.pause(); saveProgress() }
             skip.tick(duration)
+            item?.let { cur -> lookupCommunity(cur, duration) }
             item?.let { cur -> skipVision.tick(if (cur.resume.kind == "episode") cur.id else null, cur.fav.name, position, duration, p.isPlaying) }
             // Saltar la intro sola (si se eligió en Ajustes), una vez por capítulo
             val cur = item

@@ -359,6 +359,7 @@ private fun SkipOverlay(vod: VodPlayback, modifier: Modifier) {
                 }
             }
             showSkip -> SkipPill("Saltar intro", primary = true) { vod.skipIntro() }
+            vod.undoVisible -> SkipPill("↩ Volver", primary = false) { vod.undoSkip() }
             vod.skipNotice.isNotEmpty() -> Text(vod.skipNotice, style = PType.Small, color = Jx.Text,
                 modifier = Modifier.background(Color(0xCC070A0F), RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 6.dp))
         }

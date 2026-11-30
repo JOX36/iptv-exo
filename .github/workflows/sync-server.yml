@@ -115,6 +115,12 @@ jobs:
           curl -sS -X POST "$U/v1/ai/what2" -H 'content-type: application/json' --data @/tmp/what3.json | tee /tmp/ai7.json; echo
           if grep -q '"ok":true' /tmp/ai7.json && grep -q '"heard":true' /tmp/ai7.json; then echo "::notice::Con audio: $(head -c 250 /tmp/ai7.json)"
           else echo "::warning::Con audio no respondió: $(head -c 300 /tmp/ai7.json)"; fi
+          # Intro exacta (TheIntroDB): Los Simpson (TMDB 456) T4E1
+          curl -sS "$U/v1/segments?tmdb=456&s=4&e=1&dur=1377000" | tee /tmp/seg.json; echo
+          grep -q '"found"' /tmp/seg.json || { echo "::error::/v1/segments no responde"; exit 1; }
+          echo "::notice::TheIntroDB Simpson T4E1: $(head -c 200 /tmp/seg.json)"
+          curl -sS "$U/v1/segments?tmdb=1877&s=1&e=1&dur=1380000" | tee /tmp/seg2.json; echo
+          echo "::notice::TheIntroDB Phineas T1E1: $(head -c 200 /tmp/seg2.json)"
           # Logos de canales: responde (aunque la tabla esté vacía)
           curl -sS -X POST "$U/v1/logos" -H 'content-type: application/json' -d '{"k":["espn","tycsports"]}' | tee /tmp/logos.json; echo
           grep -q '"logos"' /tmp/logos.json || { echo "::error::/v1/logos no responde"; exit 1; }

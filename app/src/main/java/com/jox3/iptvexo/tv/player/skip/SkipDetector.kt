@@ -101,6 +101,8 @@ class SkipDetector(context: Context) {
         var heard = false
         /** La intro se reconoció en vivo con una plantilla: se sigue afinando dónde termina. */
         var introLive = false
+        /** La intro / los créditos vienen de TheIntroDB (exactos): no se tocan con lo que se oiga. */
+        var external = false
         var introDirty = false
         /** Cuánto duran los créditos en otros capítulos (ms desde que empiezan hasta el final). */
         var tails: List<Long> = emptyList()
@@ -207,6 +209,29 @@ class SkipDetector(context: Context) {
      * Se guarda (y se comparte) igual que si se hubiera aprendido comparando audio, y con el audio
      * de ese tramo se arma una plantilla: desde el próximo capítulo se reconoce al sonar, sin la IA.
      */
+    /**
+     * Tiempos exactos de TheIntroDB para este capítulo. Mandan sobre lo aprendido con el audio
+     * (salvo que el usuario haya dicho que estaba mal), y se comparten como cualquier resultado.
+     */
+    fun applyExternal(epId: String, introStart: Long, introEnd: Long, creditsStart: Long) {
+        val g = gen
+        worker.execute {
+            val ep = cur ?: return@execute
+            if (ep.gen != g || ep.id != epId) return@execute
+            runCatching {
+                var r = ep.res
+                if (introStart >= 0 && introEnd > introStart && !ep.badIntro) r = r.copy(introStart = introStart, introEnd = introEnd)
+                if (creditsStart > 0 && !ep.badCredits) r = r.copy(creditsStart = creditsStart)
+                if (r == ep.res) return@runCatching
+                ep.res = r.copy(dur = durMs)
+                ep.external = true; ep.introLive = false; ep.introDirty = false
+                store.saveResult(ep.srv, ep.id, ep.res, merge = false)
+                saveAndShare(ep, listOf(ep.id to ep.res), emptyList())
+                publish(ep, "Intro y créditos exactos (TheIntroDB)")
+            }.onFailure { Log.w("JOX3", "TheIntroDB: ${it.message}") }
+        }
+    }
+
     /** "La intro está mal": la interfaz pide a la IA que la busque con las fotos ya tomadas. */
     var onIntroWrong: (String) -> Unit = {}
 
@@ -296,7 +321,7 @@ class SkipDetector(context: Context) {
                     publish(ep, "Intro reconocida")
                 }
             }
-        } else if (ep.introLive && ep.res.hasIntro && nowMs in ep.res.introStart..ep.res.introEnd + 25_000) {
+        } else if (!ep.external && ep.introLive && ep.res.hasIntro && nowMs in ep.res.introStart..ep.res.introEnd + 25_000) {
             // Seguir escuchando durante la intro: si tiene una parte que cambia de largo (Los Simpson),
             // al reconocer el final se corrige dónde termina exactamente
             locate(ep, "intro")?.let { (_, end) ->
@@ -338,7 +363,7 @@ class SkipDetector(context: Context) {
         }
         // 3) La intro ya se conoce (por la IA o la plantilla): afinar sus bordes al segundo con el audio
         // (apenas pasa la intro: no hace falta esperar al final de la ventana de 10 min)
-        if (!ep.triedRefine && ep.res.hasIntro && !ep.badIntro && nowMs >= minOf(introWindowMs(), ep.res.introEnd + 35_000)) {
+        if (!ep.triedRefine && !ep.external && ep.res.hasIntro && !ep.badIntro && nowMs >= minOf(introWindowMs(), ep.res.introEnd + 35_000)) {
             ep.triedRefine = true
             refineIntro(ep)
         }
@@ -447,7 +472,7 @@ class SkipDetector(context: Context) {
         if (!ep.heard || d <= 0) return
         val nowMs = AudioPrint.msOf(ep.latest[0])
         if (!ep.triedIntro && !ep.res.hasIntro && !ep.badIntro && nowMs >= introWindowMs(d)) { ep.triedIntro = true; analyzeIntro(ep, d) }
-        if (!ep.triedRefine && ep.res.hasIntro && !ep.badIntro && nowMs >= minOf(introWindowMs(d), ep.res.introEnd + 35_000)) { ep.triedRefine = true; refineIntro(ep, d) }
+        if (!ep.triedRefine && !ep.external && ep.res.hasIntro && !ep.badIntro && nowMs >= minOf(introWindowMs(d), ep.res.introEnd + 35_000)) { ep.triedRefine = true; refineIntro(ep, d) }
         if (ep.triedCredits || ep.res.hasCredits || ep.badCredits || nowMs < d - 20_000) return
         ep.triedCredits = true
         val from = AudioPrint.frameOf(d - creditsWindowMs(d))
