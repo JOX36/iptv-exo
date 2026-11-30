@@ -107,6 +107,12 @@ class SkipDetector(context: Context) {
         /** Cuánto duran los créditos en otros capítulos (ms desde que empiezan hasta el final). */
         var tails: List<Long> = emptyList()
         var predictedCredits = -1L
+        /** Intro anticipada: en los otros capítulos empezó siempre en el mismo segundo (no se guarda). */
+        var predIntro: LongRange? = null
+        /** Volumen del audio en tramos de 100 ms (para ajustar los bordes a los silencios). */
+        var eSum = FloatArray(0)
+        var eCnt = IntArray(0)
+        var audioMs = -1.0
     }
 
     // ── Lo llama el reproductor ──
@@ -145,12 +151,16 @@ class SkipDetector(context: Context) {
                 if (cloud.tpl.isNotEmpty()) store.saveTemplates(srv, seriesId, name, cloud.tpl)
                 if (cloud.byName.isNotEmpty()) store.saveByName(name, cloud.byName)
                 store.saveTails(srv, seriesId, cloud.eps.values.filter { it.hasCredits && it.dur > it.creditsStart }.map { it.dur - it.creditsStart })
+                store.saveHeads(srv, seriesId, cloud.eps.filterKeys { it != epId }.values.filter { it.hasIntro }.map { it.introStart to it.introEnd })
                 ep.res = store.result(srv, epId)
                 ep.templates = allTemplates(srv, seriesId, name)
                 ep.tails = store.tails(srv, seriesId)
             }
+            // Si en los otros capítulos la intro empezó siempre en el mismo segundo, el botón sale desde ahí
+            if (!ep.res.hasIntro && !ep.badIntro && ep.res.introStart != -2L) predictIntro(ep)
             run {
                 publish(ep, when {
+                    ep.predIntro != null && !ep.res.hasIntro -> "Intro anticipada por los otros capítulos"
                     ep.res.hasIntro || ep.res.hasCredits -> "Tiempos de este capítulo ya conocidos"
                     ep.templates.isNotEmpty() -> "Esta serie ya se conoce: la intro se reconoce al sonar"
                     else -> "Aprendiendo esta serie: se necesitan 2 capítulos vistos"
@@ -245,7 +255,9 @@ class SkipDetector(context: Context) {
                 if (kind == "intro") {
                     if (!force && (ep.res.hasIntro || ep.badIntro)) return@runCatching
                     if (force) { ep.badIntro = false; store.clearBad(ep.srv, ep.id, "intro"); store.saveResult(ep.srv, ep.id, EpSkip(dur = durMs), merge = false) }
-                    ep.res = ep.res.copy(introStart = startMs, introEnd = endMs, dur = durMs)
+                    // La IA ve fotos cada 4 s: los bordes se ajustan al silencio más cercano
+                    ep.res = ep.res.copy(introStart = snapStart(ep, startMs, 3_000), introEnd = snapEnd(ep, endMs, 3_000), dur = durMs)
+                    ep.predIntro = null
                     // La de la IA manda: se quitan las de esta temporada que hubiera
                     store.dropTemplates(ep.srv, ep.series, ep.name, "intro", ep.season)
                     // Plantilla con 1,5 s menos por cada lado (las fotos son cada pocos segundos: así no se pasa)
@@ -285,15 +297,33 @@ class SkipDetector(context: Context) {
         if (!listening) return
         if (!armed) { if (startMs < 0) return; armed = true }
         val g = gen
-        worker.execute { feed(g, startMs, samples, n) }
+        worker.execute { feed(g, startMs, samples, n, rate) }
     }
 
     fun onAudioReset() { /* el próximo pedazo trae su tiempo (salto) */ }
 
-    private fun feed(g: Int, startMs: Double, s: FloatArray, n: Int) {
+    private fun feed(g: Int, startMs: Double, s: FloatArray, n: Int, rate: Int = 0) {
         val ep = cur ?: return
         if (ep.gen != g) return
         ep.heard = true
+        // Volumen por tramos de 100 ms (los silencios marcan dónde empieza y termina la intro)
+        if (rate > 0) {
+            if (startMs >= 0) ep.audioMs = startMs
+            if (ep.audioMs >= 0) {
+                // Las muestras llegan ya convertidas a AudioPrint.SR (el "rate" es el del video, no el de estas muestras)
+                val step = 1000.0 / AudioPrint.SR
+                var t = ep.audioMs
+                for (i in 0 until n) {
+                    val b = (t / 100).toInt()
+                    if (b >= 0 && b < 200_000) {
+                        if (b >= ep.eSum.size) { val nn = maxOf(b + 1, ep.eSum.size * 2, 4096); ep.eSum = ep.eSum.copyOf(nn); ep.eCnt = ep.eCnt.copyOf(nn) }
+                        val v = s[i]; ep.eSum[b] += v * v; ep.eCnt[b]++
+                    }
+                    t += step
+                }
+                ep.audioMs = t
+            }
+        }
         if (startMs >= 0) ep.fps.forEach { it.start(startMs) }
         for (i in 0 until n) { val v = s[i]; for (f in ep.fps) f.feed(v) }
         // Revisar cada ~1 s de audio
@@ -315,7 +345,9 @@ class SkipDetector(context: Context) {
         if (!ep.res.hasIntro && ep.res.introStart != -2L && !ep.badIntro && nowMs < introWindowMs() + 240_000) {
             locate(ep, "intro")?.let { (start, end) ->
                 if (end > nowMs && end - start in MIN_LEN_MS..MAX_INTRO_MS) {
-                    ep.res = ep.res.copy(introStart = start, introEnd = end, dur = durMs)
+                    val (sa, ea) = store.edgeAdj(ep.srv, ep.series, ep.season)
+                    ep.res = ep.res.copy(introStart = start + sa, introEnd = end + ea, dur = durMs)
+                    ep.predIntro = null
                     ep.introLive = true; ep.introDirty = true
                     store.saveResult(ep.srv, ep.id, ep.res, merge = true)
                     publish(ep, "Intro reconocida")
@@ -325,8 +357,9 @@ class SkipDetector(context: Context) {
             // Seguir escuchando durante la intro: si tiene una parte que cambia de largo (Los Simpson),
             // al reconocer el final se corrige dónde termina exactamente
             locate(ep, "intro")?.let { (_, end) ->
-                if (end > nowMs && kotlin.math.abs(end - ep.res.introEnd) > 700 && end - ep.res.introStart in MIN_LEN_MS..MAX_INTRO_MS) {
-                    ep.res = ep.res.copy(introEnd = end)
+                val endA = end + store.edgeAdj(ep.srv, ep.series, ep.season).second
+                if (endA > nowMs && kotlin.math.abs(endA - ep.res.introEnd) > 700 && endA - ep.res.introStart in MIN_LEN_MS..MAX_INTRO_MS) {
+                    ep.res = ep.res.copy(introEnd = endA)
                     ep.introDirty = true
                     store.saveResult(ep.srv, ep.id, ep.res, merge = true)
                     publish(ep, "Intro reconocida")
@@ -335,7 +368,23 @@ class SkipDetector(context: Context) {
         }
         if (ep.introDirty && ep.res.hasIntro && nowMs > ep.res.introEnd + 25_000) {
             ep.introDirty = false
+            val s0 = ep.res.introStart; val e0 = ep.res.introEnd
+            val ns = snapStart(ep, s0); val ne = snapEnd(ep, e0)
+            if (ns != s0 || ne != e0) {
+                ep.res = ep.res.copy(introStart = ns, introEnd = ne)
+                store.saveResult(ep.srv, ep.id, ep.res, merge = false)
+                // Lo que hubo que mover, para que en los próximos capítulos ya salga ajustado
+                store.addEdgeAdj(ep.srv, ep.series, ep.season, ns - s0, ne - e0)
+                publish(ep, "Intro ajustada a los silencios del audio")
+            }
+            store.saveHeads(ep.srv, ep.series, listOf(ep.res.introStart to ep.res.introEnd))
             SkipCloud.push(ep.srv, ep.series, ep.season, ep.name, results = listOf(ep.id to ep.res))
+        }
+        // La anticipada no se confirmó con el audio (y la serie tiene plantilla): se quita
+        ep.predIntro?.let { p ->
+            if (!ep.res.hasIntro && ep.templates.any { it.kind == "intro" } && nowMs > p.first + 12_000) {
+                ep.predIntro = null; publish(ep, "")
+            }
         }
         val d = durMs
         // Créditos estimados: si en otros capítulos duran siempre lo mismo (±4 s), se ofrece el
@@ -455,7 +504,7 @@ class SkipDetector(context: Context) {
         val ne = ((seg.aEnd + p / 4.0) * AudioPrint.HOP_MS).toLong()
         if (kotlin.math.abs(ns - s0) < 1_500 && kotlin.math.abs(ne - e0) < 1_500) return
         Log.i("JOX3", "Saltos: intro afinada ${s0 / 1000}–${e0 / 1000} → ${ns / 1000}–${ne / 1000} s")
-        ep.res = ep.res.copy(introStart = ns, introEnd = ne, dur = d)
+        ep.res = ep.res.copy(introStart = snapStart(ep, ns), introEnd = snapEnd(ep, ne), dur = d)
         val tpl = Tpl("intro", ep.season, shorter(mine[p], seg.aStart, seg.aEnd, other.fp, seg.bStart, seg.bEnd))
         store.dropTemplates(ep.srv, ep.series, ep.name, "intro", ep.season)
         store.saveTemplates(ep.srv, ep.series, ep.name, listOf(tpl))
@@ -529,10 +578,56 @@ class SkipDetector(context: Context) {
         SkipCloud.push(ep.srv, ep.series, ep.season, ep.name, prints = listOf(rec))
     }
 
+    /** En los otros capítulos la intro empezó casi en el mismo segundo (±2 s): se anticipa aquí. */
+    private fun predictIntro(ep: Ep) {
+        val h = store.heads(ep.srv, ep.series).filter { it.first in 0..INTRO_WIN_MS && it.second - it.first in MIN_LEN_MS..MAX_INTRO_MS }
+        if (h.size < 2) return
+        // El grupo más grande de capítulos que coinciden (±2 s); los viejos aprendidos mal quedan fuera
+        val near = h.map { c -> h.filter { kotlin.math.abs(it.first - c.first) <= 2_000 } }.maxByOrNull { it.size } ?: return
+        val enough = if (h.size <= 3) near.size >= 2 && near.size == h.size else near.size >= 3 && near.size >= h.size * 0.4
+        if (!enough) return
+        val s = near.map { it.first }.sorted()[near.size / 2]
+        val len = near.map { it.second - it.first }.sorted()[near.size / 2]
+        ep.predIntro = s..(s + len)
+    }
+
+    /** Volumen (dB) del tramo de 100 ms, o null si no se oyó. */
+    private fun db(ep: Ep, b: Int): Float? {
+        if (b < 0 || b >= ep.eCnt.size || ep.eCnt[b] < 50) return null
+        return (10 * kotlin.math.log10((ep.eSum[b] / ep.eCnt[b]).toDouble() + 1e-10)).toFloat()
+    }
+
+    /** Silencio más marcado cerca del borde: la lista de tramos con su volumen, si se oyó casi todo. */
+    private fun quiet(ep: Ep, fromMs: Long, toMs: Long): List<Pair<Int, Float>>? {
+        val a = (fromMs / 100).toInt(); val b = (toMs / 100).toInt()
+        val v = (a..b).mapNotNull { i -> db(ep, i)?.let { i to it } }
+        if (v.size < (b - a + 1) * 0.8) return null
+        val med = v.map { it.second }.sorted()[v.size / 2]
+        val min = v.minOf { it.second }
+        // Un silencio de verdad: bastante más bajo que lo de alrededor
+        if (!(min <= med - 12f || min <= -45f)) return null
+        return v.filter { it.second <= min + 3f }
+    }
+
+    /** El final de la intro, movido al comienzo del silencio más cercano (como mucho [win] ms). */
+    private fun snapEnd(ep: Ep, end: Long, win: Long = 2_000): Long {
+        if (end <= 0) return end
+        val q = quiet(ep, end - win, end + 1_000) ?: return end
+        return q.minByOrNull { kotlin.math.abs(it.first * 100L - end) }!!.first * 100L
+    }
+
+    /** El comienzo de la intro, movido al final del silencio más cercano (como mucho [win] ms). */
+    private fun snapStart(ep: Ep, start: Long, win: Long = 1_500): Long {
+        if (start <= 0) return start
+        val q = quiet(ep, (start - win).coerceAtLeast(0), start + 1_000) ?: return start
+        return q.minByOrNull { kotlin.math.abs(it.first * 100L + 100 - start) }!!.first * 100L + 100
+    }
+
     private fun saveAndShare(ep: Ep, results: List<Pair<String, EpSkip>>, tpls: List<Tpl> = emptyList()) {
         results.forEach { (id, r) -> store.saveResult(ep.srv, id, r, merge = true) }
         // Cuánto duran los créditos (para estimarlos en capítulos donde no se reconozcan)
         store.saveTails(ep.srv, ep.series, results.map { it.second }.filter { it.hasCredits && it.dur > it.creditsStart }.map { it.dur - it.creditsStart })
+        store.saveHeads(ep.srv, ep.series, results.map { it.second }.filter { it.hasIntro }.map { it.introStart to it.introEnd })
         SkipCloud.push(ep.srv, ep.series, ep.season, ep.name, results = results, tpls = tpls)
     }
 
@@ -540,7 +635,11 @@ class SkipDetector(context: Context) {
         val r = ep.res
         val s = SkipState(
             epId = ep.id,
-            intro = if (r.hasIntro && !ep.badIntro) r.introStart..r.introEnd else null,
+            intro = when {
+                ep.badIntro -> null
+                r.hasIntro -> r.introStart..r.introEnd
+                else -> ep.predIntro
+            },
             creditsAt = when {
                 ep.badCredits -> -1
                 r.hasCredits -> r.creditsStart
@@ -661,6 +760,34 @@ internal class SkipStore(ctx: Context) {
     fun templatesByName(name: String): List<Tpl> = if (name.isBlank()) emptyList() else readTpls(nameFile(name))
 
     fun saveByName(name: String, add: List<Tpl>) { if (name.isNotBlank() && add.isNotEmpty()) writeTpls(nameFile(name), merge(add, templatesByName(name))) }
+
+    /** Comienzo y fin de la intro en capítulos de la serie (los últimos 12), para anticiparla. */
+    fun heads(srv: String, series: String): List<Pair<Long, Long>> =
+        prefs.getString("hd|$srv|$series", "").orEmpty().split(",").mapNotNull { p ->
+            val a = p.split(":"); a.getOrNull(0)?.toLongOrNull()?.let { s -> a.getOrNull(1)?.toLongOrNull()?.let { e -> s to e } }
+        }
+
+    fun saveHeads(srv: String, series: String, add: List<Pair<Long, Long>>) {
+        val ok = add.filter { it.first >= 0 && it.second > it.first }
+        if (ok.isEmpty()) return
+        val all = (ok + heads(srv, series)).distinctBy { it.first / 500 to it.second / 500 }.take(20)
+        prefs.edit().putString("hd|$srv|$series", all.joinToString(",") { "${it.first}:${it.second}" }).apply()
+    }
+
+    /** Cuánto se movieron comienzo y fin al ajustarlos a los silencios (mediana de los últimos 6). */
+    fun edgeAdj(srv: String, series: String, season: Int): Pair<Long, Long> {
+        val l = prefs.getString("ea|$srv|$series|$season", "").orEmpty().split(",").mapNotNull { p ->
+            val a = p.split(":"); a.getOrNull(0)?.toLongOrNull()?.let { s -> a.getOrNull(1)?.toLongOrNull()?.let { e -> s to e } }
+        }
+        if (l.isEmpty()) return 0L to 0L
+        val s = l.map { it.first }.sorted()[l.size / 2]; val e = l.map { it.second }.sorted()[l.size / 2]
+        return s.coerceIn(-3_000, 3_000) to e.coerceIn(-3_000, 3_000)
+    }
+
+    fun addEdgeAdj(srv: String, series: String, season: Int, ds: Long, de: Long) {
+        val cur = prefs.getString("ea|$srv|$series|$season", "").orEmpty().split(",").filter { it.isNotBlank() }
+        prefs.edit().putString("ea|$srv|$series|$season", (listOf("$ds:$de") + cur).take(6).joinToString(",")).apply()
+    }
 
     /** Duración de los créditos en capítulos de la serie (las últimas 12). */
     fun tails(srv: String, series: String): List<Long> =
