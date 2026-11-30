@@ -184,6 +184,28 @@ object Tmdb {
 
     private val showIds = HashMap<String, Int>()
 
+    /** Si una serie es anime (animación japonesa) y cuántos capítulos tiene cada temporada. */
+    data class ShowInfo(val anime: Boolean, val seasons: Map<Int, Int>)
+
+    private val showInfos = HashMap<Int, ShowInfo>()
+
+    suspend fun showInfo(ctx: Context, id: Int): ShowInfo? = withContext(Dispatchers.IO) {
+        val k = key(ctx)
+        if (k.length < 20 || id <= 0) return@withContext null
+        synchronized(showInfos) { showInfos[id] }?.let { return@withContext it }
+        runCatching {
+            val o = get(k, "tv/$id", "language=en-US")
+            val genres = o.optJSONArray("genres")
+            val animation = genres != null && (0 until genres.length()).any { genres.optJSONObject(it)?.optInt("id") == 16 }
+            val countries = o.optJSONArray("origin_country")
+            val jp = o.optString("original_language") == "ja" || (countries != null && (0 until countries.length()).any { countries.optString(it) == "JP" })
+            val ss = o.optJSONArray("seasons")
+            val seasons = HashMap<Int, Int>()
+            if (ss != null) for (i in 0 until ss.length()) ss.optJSONObject(i)?.let { seasons[it.optInt("season_number")] = it.optInt("episode_count") }
+            ShowInfo(animation && jp, seasons)
+        }.getOrNull()?.also { synchronized(showInfos) { showInfos[id] = it } }
+    }
+
     /** Id de TMDB de una serie (para pedir la intro exacta a TheIntroDB). null si no la encuentra. */
     suspend fun showId(ctx: Context, series: String): Int? = withContext(Dispatchers.IO) {
         val k = key(ctx)
