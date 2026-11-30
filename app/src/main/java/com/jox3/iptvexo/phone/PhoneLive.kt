@@ -29,6 +29,8 @@ import androidx.compose.material3.Text
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -265,39 +267,39 @@ fun PhoneLiveScreen(repo: TvRepo, live: LivePlayback, onFullscreen: () -> Unit) 
     Column(Modifier.fillMaxSize()) {
         LiveVideo(live, fullscreen = false, onFullscreen = onFullscreen, onBack = {}, modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f))
 
-        // Canal actual
+        // Canal actual: tarjeta con lo que dan, su avance, lo que sigue y el dock de opciones
         val ch = live.current
-        if (ch != null) NowPlayingRow(ch, repo, lib.isFavorite("live", ch.id)) {
-            lib.toggleFavorite(SavedItem("live", ch.id, ch.name, ch.logo, categoryId = ch.categoryId))
-        }
-
         var sheet by remember { mutableStateOf<String?>(null) }
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { Pill("Canales", tab == 0) { tab = 0 } }
-            item { Pill("Guía", tab == 1) { tab = 1 } }
-            if (ch != null) {
-                item { Pill("Información", false, icon = R.drawable.tv_ic_info, glass = true) { sheet = "info" } }
-                item { Pill("Audio", false, icon = R.drawable.ic_audio, glass = true) { sheet = "audio" } }
-                item { Pill("Subtítulos", false, icon = R.drawable.ic_subs, glass = true) { sheet = "subs" } }
-                item { Pill("Imagen", false, icon = R.drawable.ic_resize, glass = true) { sheet = "picture" } }
-                item { Pill("Recargar", false, icon = R.drawable.tv_ic_restart, glass = true) { live.reload() } }
-            }
-        }
-        LiveSheets(live, repo, sheet) { sheet = null }
+        if (ch != null) NowPlayingCard(ch, repo, lib.isFavorite("live", ch.id), guideOpen = tab == 1,
+            onFav = { lib.toggleFavorite(SavedItem("live", ch.id, ch.name, ch.logo, categoryId = ch.categoryId)) },
+            onOption = { key -> if (key == "guide") tab = if (tab == 1) 0 else 1 else sheet = key })
+        LiveSheets(live, repo, sheet, onOpen = { sheet = it }) { sheet = null }
         if (catSheet) CategorySheet(allCats, selected?.id, onPick = { selected = it; tab = 0 }) { catSheet = false }
 
         if (tab == 0) {
             val chipState = rememberLazyListState()
-            LazyRow(state = chipState, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // Todas las categorías en una lista vertical (sin desplazar tanto de lado)
-                item(key = "__all") { Pill("Categorías", false, icon = R.drawable.tv_ic_list) { catSheet = true } }
-                items(allCats, key = { it.id }) { c -> Pill(c.name, c.id == selected?.id) { selected = c } }
+            LazyRow(state = chipState, contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                // La categoría actual (toca para ver todas), Favoritos y Recientes como íconos, y el resto
+                item(key = "__cur") {
+                    CatChip(selected?.name?.removePrefix("★ ").orEmpty().ifBlank { "Categorías" }, active = true,
+                        icon = R.drawable.tv_ic_list, chevron = true) { catSheet = true }
+                }
+                item(key = "__fav") { CatChip("", active = selected?.id == FAV_ID, icon = R.drawable.tv_ic_star, description = "Favoritos") {
+                    allCats.firstOrNull { it.id == FAV_ID }?.let { selected = it } } }
+                item(key = "__rec") { CatChip("", active = selected?.id == RECENT_ID, icon = R.drawable.ic_history, description = "Recientes") {
+                    allCats.firstOrNull { it.id == RECENT_ID }?.let { selected = it } } }
+                items(allCats.filter { it.id != FAV_ID && it.id != RECENT_ID && it.id != selected?.id }, key = { it.id }) { c ->
+                    CatChip(c.name, active = false) { selected = c }
+                }
             }
-            LaunchedEffect(allCats, selected?.id) {
-                val i = allCats.indexOfFirst { it.id == selected?.id }
-                if (i > 0) runCatching { chipState.scrollToItem((i - 1).coerceAtLeast(0)) }
-            }
+            LaunchedEffect(selected?.id) { runCatching { chipState.scrollToItem(0) } }
             val list = channels
+            if (!list.isNullOrEmpty()) Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 2.dp)) {
+                Text("${list.size} canales", style = PType.Tiny, color = Jx.Faint, modifier = Modifier.width(62.dp), maxLines = 1)
+                Text("Ahora", style = PType.Tiny, color = Jx.Faint, modifier = Modifier.weight(1.4f).padding(start = 4.dp))
+                Text("Después", style = PType.Tiny, color = Jx.Faint, modifier = Modifier.weight(1f).padding(start = 8.dp))
+            }
             when {
                 cats == null || list == null -> CenterText("Cargando…")
                 list.isEmpty() -> CenterText(if (selected?.id == FAV_ID) "Mantén pulsado un canal para agregarlo a favoritos" else "Sin canales")
@@ -313,7 +315,8 @@ fun PhoneLiveScreen(repo: TvRepo, live: LivePlayback, onFullscreen: () -> Unit) 
                             }
                         }
                     }
-                    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 16.dp)) {
+                    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     itemsIndexed(list, key = { _, c -> c.id }) { _, c ->
                         ChannelRow(c, repo, playing = live.current?.id == c.id, favorite = lib.isFavorite("live", c.id),
                             onClick = {
@@ -332,56 +335,123 @@ fun PhoneLiveScreen(repo: TvRepo, live: LivePlayback, onFullscreen: () -> Unit) 
 }
 
 @Composable
-private fun NowPlayingRow(ch: Channel, repo: TvRepo, favorite: Boolean, onFav: () -> Unit) {
-    val version by repo.epgVersion
-    val epg by produceState(repo.cachedEpg(ch), ch.id, version) { value = repo.epg(ch) }
-    val now = epg?.let { repo.nowPlaying(it) }
-    Column(Modifier.padding(start = 16.dp, end = 6.dp, top = 12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            RemoteImage(ch.logo, ch.name, Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)).background(Jx.SurfaceHi), scale = ContentScale.Fit)
-            Column(Modifier.weight(1f)) {
-                Text("${ch.num} · ${ch.name}", style = PType.Small, color = Jx.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(now?.title ?: "Sin guía", style = PType.H2, color = Jx.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            RoundIcon(if (favorite) R.drawable.tv_ic_star_filled else R.drawable.tv_ic_star, if (favorite) "En favoritos" else "Agregar a favoritos",
-                tint = if (favorite) Jx.Gold else Jx.Muted, onClick = onFav)
-        }
-        if (now != null) Row(Modifier.padding(top = 6.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(clock(now.start), style = PType.Tiny, color = Jx.Faint)
-            Box(Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Jx.Line)) {
-                Box(Modifier.fillMaxHeight().fillMaxWidth(now.progress()).background(Jx.Accent))
-            }
-            Text(clock(now.end), style = PType.Tiny, color = Jx.Faint)
-        }
-    }
-}
-
-@Composable
 private fun ChannelRow(c: Channel, repo: TvRepo, playing: Boolean, favorite: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+    val ctx = LocalContext.current
     val version by repo.epgVersion
     val epg by produceState(repo.cachedEpg(c), c.id, version) {
         if (value.isNullOrEmpty()) { delay(250); value = repo.epg(c) }
     }
+    @Suppress("UNUSED_VARIABLE") val rv = com.jox3.iptvexo.tv.data.Reminders.version.intValue
     val now = epg?.let { repo.nowPlaying(it) }
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .then(if (playing) Modifier.background(Jx.SurfaceHi).border(1.dp, Jx.Accent, RoundedCornerShape(14.dp)) else Modifier)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        RemoteImage(c.logo, c.name, Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(Jx.Surface), scale = ContentScale.Fit)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text("${c.num} · ${c.name}" + (if (c.archiveDays > 0) "  ⏪" else ""), style = PType.Label, color = if (playing) Jx.Accent else Jx.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val next = epg?.let { l -> now?.let { repo.nextAfter(l, it) } }
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Logo y número
+        Column(Modifier.width(54.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Box {
+                RemoteImage(c.logo, c.name, Modifier.size(width = 52.dp, height = 36.dp).clip(RoundedCornerShape(9.dp))
+                    .background(Color(0x1FFFFFFF))
+                    .then(if (playing) Modifier.border(2.dp, Jx.Accent, RoundedCornerShape(9.dp)) else Modifier).padding(3.dp),
+                    scale = ContentScale.Fit)
+                if (favorite) androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(R.drawable.tv_ic_star_filled), "Favorito",
+                    Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp).size(13.dp), tint = Jx.Gold)
+            }
+            Text("${c.num}" + (if (c.archiveDays > 0) " ⏪" else ""), style = PType.Tiny, color = if (playing) Jx.Accent else Jx.Muted, maxLines = 1)
+        }
+        // Ahora: programa, avance y cuánto falta (el que estás viendo, en celeste con "● viendo")
+        Column(Modifier.weight(1.4f).fillMaxHeight().clip(RoundedCornerShape(10.dp))
+            .background(if (playing) Color(0x2922C3EE) else Color(0x14FFFFFF))
+            .then(if (playing) Modifier.border(1.dp, Color(0x7322C3EE), RoundedCornerShape(10.dp)) else Modifier)
+            .padding(horizontal = 9.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            if (playing) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Box(Modifier.size(7.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Jx.Live))
+                Text("viendo", style = PType.Tiny, color = Jx.Accent)
+            }
+            Text(now?.label ?: c.name, style = PType.Small, color = Jx.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (now != null) {
-                Text(now.label, style = PType.Small, color = Jx.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Jx.Line)) {
+                Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x24FFFFFF))) {
                     Box(Modifier.fillMaxHeight().fillMaxWidth(now.progress()).background(if (playing) Jx.Accent else Jx.Muted))
+                }
+                Text(leftText(now.end), style = PType.Tiny, color = if (playing) Jx.Accent else Jx.Muted, maxLines = 1)
+            } else Text(if (epg == null) "Cargando guía…" else "Sin guía", style = PType.Tiny, color = Jx.Faint)
+        }
+        // Después: tocar pone o quita el aviso 🔔
+        Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(10.dp)).background(Color(0x09FFFFFF))
+            .then(if (next != null) Modifier.clickable { com.jox3.iptvexo.tv.data.Reminders.toggleWithToast(ctx, repo.api.account, c, next) } else Modifier)
+            .padding(horizontal = 9.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (next != null) {
+                val rem = com.jox3.iptvexo.tv.data.Reminders.has(ctx, repo.api.account, c, next)
+                Text((if (rem) "🔔 " else "") + clock(next.start), style = PType.Tiny, color = if (rem) Jx.Gold else Jx.Muted, maxLines = 1)
+                Text(next.label, style = PType.Small, color = Jx.TextSoft, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/** Categoría compacta: la actual en celeste (con flechita para ver todas), Favoritos y Recientes solo con ícono. */
+@Composable
+private fun CatChip(label: String, active: Boolean, icon: Int? = null, chevron: Boolean = false, description: String? = null, onClick: () -> Unit) {
+    Row(Modifier.height(34.dp).clip(RoundedCornerShape(17.dp)).background(if (active) Color(0x2922C3EE) else Color(0x10FFFFFF))
+        .clickable(onClick = onClick).padding(horizontal = if (label.isEmpty()) 11.dp else 13.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        val tint = if (active) Jx.Accent else Jx.TextSoft
+        if (icon != null) androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(icon), description, Modifier.size(15.dp), tint = tint)
+        if (label.isNotEmpty()) Text(label, style = PType.Small, color = tint, maxLines = 1)
+        if (chevron) Text("▾", style = PType.Small, color = tint)
+    }
+}
+
+/** Tarjeta del canal que se está viendo: logo, EN VIVO, programa, avance con cuánto falta, lo que sigue y el dock. */
+@Composable
+private fun NowPlayingCard(ch: Channel, repo: TvRepo, favorite: Boolean, guideOpen: Boolean, onFav: () -> Unit, onOption: (String) -> Unit) {
+    val version by repo.epgVersion
+    val epg by produceState(repo.cachedEpg(ch), ch.id, version) { value = repo.epg(ch) }
+    val now = epg?.let { repo.nowPlaying(it) }
+    val next = epg?.let { l -> now?.let { repo.nextAfter(l, it) } }
+    Column(Modifier.padding(start = 10.dp, end = 10.dp, top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
+        .background(Color(0x0DFFFFFF)).border(1.dp, Color(0x14FFFFFF), RoundedCornerShape(16.dp)).padding(start = 12.dp, end = 6.dp, top = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            RemoteImage(ch.logo, ch.name, Modifier.size(width = 54.dp, height = 38.dp).clip(RoundedCornerShape(9.dp))
+                .background(Color(0x1FFFFFFF)).padding(3.dp), scale = ContentScale.Fit)
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("${ch.num} · ${ch.name}", style = PType.Small, color = Jx.TextSoft, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false))
+                    Text("VIVO", style = PType.Tiny, color = Color.White,
+                        modifier = Modifier.background(Jx.Live, RoundedCornerShape(5.dp)).padding(horizontal = 5.dp, vertical = 1.dp))
+                }
+                Text(now?.label ?: "Sin guía", style = PType.Label, color = Jx.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            RoundIcon(if (favorite) R.drawable.tv_ic_star_filled else R.drawable.tv_ic_star, if (favorite) "En favoritos" else "Agregar a favoritos",
+                size = 40.dp, tint = if (favorite) Jx.Gold else Jx.Muted, onClick = onFav)
+        }
+        if (now != null) {
+            Row(Modifier.padding(top = 6.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(clock(now.start), style = PType.Tiny, color = Jx.Faint)
+                Box(Modifier.weight(1f).height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x24FFFFFF))) {
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(now.progress()).background(Jx.Accent))
+                }
+                Text(leftText(now.end), style = PType.Tiny, color = Jx.Muted)
+            }
+            if (next != null) Text("Después ${clock(next.start)} · ${next.label}", style = PType.Tiny, color = Jx.Muted, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp, end = 6.dp))
+        }
+        Box(Modifier.padding(top = 8.dp, end = 6.dp).fillMaxWidth().height(1.dp).background(Color(0x12FFFFFF)))
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            listOf(
+                Triple("guide", "Guía", R.drawable.tv_ic_live), Triple("info", "Info", R.drawable.tv_ic_info),
+                Triple("audio", "Audio", R.drawable.ic_audio), Triple("subs", "Subtítulos", R.drawable.ic_subs),
+                Triple("record", "Grabar", R.drawable.ic_record), Triple("more", "Más", R.drawable.ic_more),
+            ).forEach { (key, label, icon) ->
+                val on = key == "guide" && guideOpen
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable { onOption(key) }.padding(vertical = 5.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(icon), null, Modifier.size(19.dp),
+                        tint = when { on -> Jx.Accent; key == "record" -> Jx.Live; else -> Jx.Text })
+                    Text(label, style = PType.Tiny, color = if (on) Jx.Accent else Jx.Muted, maxLines = 1)
                 }
             }
         }
-        if (favorite) androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(R.drawable.tv_ic_star_filled), "Favorito",
-            Modifier.size(16.dp), tint = Jx.Gold)
     }
 }
 
