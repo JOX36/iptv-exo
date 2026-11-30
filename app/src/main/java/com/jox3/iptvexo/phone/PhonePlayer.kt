@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.border
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -388,32 +389,9 @@ fun VodScreen(vod: VodPlayback, lib: LibraryStore, onFullscreen: () -> Unit, onC
         VodVideo(vod, fullscreen = false, onFullscreen = onFullscreen, onBack = onClose,
             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f), onOption = { sheet = it })
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-            item {
-                Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(if (isMovie) cur.title else cur.subtitle, style = PType.H1, color = Jx.Text)
-                    val meta = vod.metaOf(cur)
-                    Text(listOf(if (isMovie) "Película" else cur.title, meta).filter { it.isNotBlank() }.joinToString(" · "),
-                        style = PType.Small, color = Jx.Muted, maxLines = 2)
-                }
-            }
-            item {
-                val isFav = lib.isFavorite(cur.fav.kind, cur.fav.id)
-                LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    vodOptions(vod).filter { it.first != "next" }.forEach { (key, label, icon) ->
-                        item(key = key) {
-                            Pill(label, (key == "speed" && abs(vod.speed - 1f) > 0.01f) || (key == "sleep" && vod.sleepAt != 0L), icon = icon, glass = true) { sheet = key }
-                        }
-                    }
-                    item(key = "fav") { Pill(if (isFav) "En favoritos" else "Favorito", isFav,
-                        icon = if (isFav) R.drawable.tv_ic_star_filled else R.drawable.tv_ic_star, glass = true) { lib.toggleFavorite(cur.fav) } }
-                }
-            }
-            // Sinopsis (películas y episodios)
-            val plot = vod.plotOf(cur)
-            item {
-                Text(plot.ifBlank { if (isMovie) "Cargando sinopsis…" else "" }, style = PType.Body, color = Jx.TextSoft,
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp))
-            }
+            // Tarjeta: título, capítulo, avance con cuánto falta, sinopsis y el dock de opciones
+            item { VodNowCard(vod, cur, isMovie, lib.isFavorite(cur.fav.kind, cur.fav.id), onFav = { lib.toggleFavorite(cur.fav) },
+                onOption = { sheet = it }) }
             // Película: carátula con la ficha (dirección, reparto) y "Más como esta" en el espacio libre
             if (isMovie) {
                 val cr = vod.credits[cur.id]
@@ -441,50 +419,130 @@ fun VodScreen(vod: VodPlayback, lib: LibraryStore, onFullscreen: () -> Unit, onC
             val next = vod.queue.getOrNull(vod.index + 1)
             if (next != null) item {
                 Row(
-                    Modifier.padding(horizontal = 18.dp, vertical = 14.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                        .background(Jx.Surface).clickable { vod.next() }.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    Modifier.padding(start = 10.dp, end = 10.dp, top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                        .background(Color(0x1422C3EE)).border(1.dp, Color(0x4D22C3EE), RoundedCornerShape(14.dp))
+                        .clickable { vod.next() }.padding(8.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    RemoteImage(next.image, next.title, Modifier.width(112.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)))
+                    RemoteImage(next.image, next.title, Modifier.width(76.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)))
                     Column(Modifier.weight(1f)) {
-                        Text("SIGUIENTE", style = PType.Eyebrow, color = Jx.Accent)
-                        Text(next.title, style = PType.Label, color = Jx.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text("Siguiente", style = PType.Tiny, color = Jx.Accent)
+                        Text(epLabel(next.title), style = PType.Small, color = Jx.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    RoundIcon(R.drawable.ic_next, "Ver siguiente episodio", bg = Jx.Text, tint = Jx.Bg) { vod.next() }
+                    RoundIcon(R.drawable.ic_next, "Ver siguiente episodio", size = 38.dp, bg = Jx.Accent, tint = Jx.OnAccent, iconSize = 16.dp) { vod.next() }
                 }
             }
             if (vod.queue.size > 1) {
-                item { SectionTitle("Episodios", Modifier.padding(top = 6.dp, bottom = 8.dp)) }
                 if (seasons.size > 1) item {
-                    LazyRow(contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(seasons.size) { k -> val sn = seasons[k]; Pill("Temporada $sn", sn == season, glass = true) { season = sn } }
+                    val st = androidx.compose.foundation.lazy.rememberLazyListState()
+                    LazyRow(state = st, contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 14.dp, bottom = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        // La actual con su nombre completo; las demás cortas (T1, T2…)
+                        items(seasons.size) { k -> val sn = seasons[k]
+                            val on = sn == season
+                            Text(if (on) "Temporada $sn" else "T$sn", style = PType.Small, color = if (on) Jx.Accent else Jx.TextSoft, maxLines = 1,
+                                modifier = Modifier.height(34.dp).clip(RoundedCornerShape(17.dp)).background(if (on) Color(0x2922C3EE) else Color(0x10FFFFFF))
+                                    .clickable { season = sn }.padding(horizontal = 13.dp, vertical = 8.dp))
+                        }
                     }
-                }
+                    LaunchedEffect(Unit) { val i = seasons.indexOf(season); if (i > 1) runCatching { st.scrollToItem(i - 1) } }
+                } else item { Spacer(Modifier.height(10.dp)) }
                 itemsIndexed(vod.queue, key = { _, it -> it.id }) { i, ep ->
                     if (seasons.size > 1 && ep.season != season) return@itemsIndexed
                     val playing = i == vod.index
                     val (p, d) = lib.positionOf(ep.id)
+                    val frac = if (playing && vod.duration > 0) vod.position.toFloat() / vod.duration else if (d > 0) p.toFloat() / d else 0f
+                    val seen = !playing && frac >= 0.95f
                     Row(
-                        Modifier.fillMaxWidth().clickable { if (!playing) vod.open(vod.queue, i) }.padding(horizontal = 18.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        Modifier.padding(horizontal = 6.dp, vertical = 2.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .background(if (playing) Color(0x1A22C3EE) else Color.Transparent)
+                            .clickable { if (!playing) vod.open(vod.queue, i) }.padding(7.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Box(Modifier.width(112.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp))) {
+                        Box(Modifier.width(100.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))) {
                             RemoteImage(ep.image, ep.title, Modifier.fillMaxSize())
-                            val frac = if (playing && vod.duration > 0) vod.position.toFloat() / vod.duration else if (d > 0) p.toFloat() / d else 0f
-                            if (frac > 0f) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0x55FFFFFF))) {
-                                Box(Modifier.fillMaxHeight().fillMaxWidth(frac.coerceIn(0f, 1f)).background(Jx.Accent))
+                            if (frac > 0f) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0x66000000))) {
+                                Box(Modifier.fillMaxHeight().fillMaxWidth(frac.coerceIn(0f, 1f)).background(if (seen) Jx.Ok else Jx.Accent))
                             }
                         }
-                        Column(Modifier.weight(1f)) {
-                            Text(ep.title, style = PType.Label, color = if (playing) Jx.Accent else Jx.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(if (playing) "Reproduciendo" else ep.meta, style = PType.Tiny, color = if (playing) Jx.Accent else Jx.Muted)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(epLabel(ep.title), style = PType.Small, color = if (playing) Jx.Accent else Jx.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                if (playing) Box(Modifier.size(6.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Jx.Live))
+                                Text(when { playing -> "viendo" + (if (ep.meta.isNotBlank()) " · ${ep.meta}" else ""); seen -> "✓ Visto" + (if (ep.meta.isNotBlank()) " · ${ep.meta}" else ""); else -> ep.meta },
+                                    style = PType.Tiny, color = when { playing -> Jx.Accent; seen -> Jx.Ok; else -> Jx.Muted }, maxLines = 1)
+                            }
                         }
                     }
                 }
             }
         }
     }
-    VodSheets(vod, sheet) { sheet = null }
+    VodSheets(vod, sheet, onOpen = { sheet = it }) { sheet = null }
+}
+
+/** "T4E1 - Kampamento Krusty" → "E1 · Kampamento Krusty" (la temporada ya se ve arriba). */
+private fun epLabel(t: String): String {
+    val m = Regex("^T(\\d+)E(\\d+)(?:\\s*-\\s*(.+))?$").find(t.trim()) ?: return t
+    val name = m.groupValues[3]
+    return "E${m.groupValues[2]}" + if (name.isNotBlank()) " · $name" else ""
+}
+
+/** "T4E1 - Kampamento Krusty" → "T4 · E1 · Kampamento Krusty". */
+private fun epFull(t: String): String {
+    val m = Regex("^T(\\d+)E(\\d+)(?:\\s*-\\s*(.+))?$").find(t.trim()) ?: return t
+    return "T${m.groupValues[1]} · E${m.groupValues[2]}" + m.groupValues[3].takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+}
+
+/** Tarjeta del reproductor en vertical: título, capítulo, avance con cuánto falta y hora de fin, sinopsis y dock. */
+@Composable
+private fun VodNowCard(vod: VodPlayback, cur: com.jox3.iptvexo.tv.player.VodItem, isMovie: Boolean, favorite: Boolean, onFav: () -> Unit, onOption: (String) -> Unit) {
+    var more by remember(cur.id) { mutableStateOf(false) }
+    Column(Modifier.padding(start = 10.dp, end = 10.dp, top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
+        .background(Color(0x0DFFFFFF)).border(1.dp, Color(0x14FFFFFF), RoundedCornerShape(16.dp)).padding(start = 12.dp, end = 6.dp, top = 10.dp)) {
+        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (isMovie) RemoteImage(cur.image, cur.title, Modifier.width(48.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)))
+            Column(Modifier.weight(1f).padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(if (isMovie) cur.title else cur.subtitle, style = PType.H2, color = Jx.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (!isMovie) Text(epFull(cur.title), style = PType.Small, color = Jx.Accent, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val meta = vod.metaOf(cur)
+                if (meta.isNotBlank()) Text(meta, style = PType.Tiny, color = Jx.Muted, maxLines = 2)
+            }
+            RoundIcon(if (favorite) R.drawable.tv_ic_star_filled else R.drawable.tv_ic_star, if (favorite) "En favoritos" else "Agregar a favoritos",
+                size = 40.dp, tint = if (favorite) Jx.Gold else Jx.Muted, onClick = onFav)
+        }
+        val dur = vod.duration
+        if (dur > 0) Row(Modifier.padding(top = 8.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val pos = vod.position
+            Text(fmtTime(pos), style = PType.Tiny, color = Jx.Faint)
+            Box(Modifier.weight(1f).height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x24FFFFFF))) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth((pos.toFloat() / dur).coerceIn(0f, 1f)).background(Jx.Accent))
+            }
+            val left = ((dur - pos) / vod.speed).toLong().coerceAtLeast(0)
+            val end = System.currentTimeMillis() + left
+            Text("${leftText(end)} · ${clock(end)}", style = PType.Tiny, color = Jx.Muted)
+        }
+        val plot = vod.plotOf(cur)
+        if (plot.isNotBlank()) Text(plot, style = PType.Small, color = Jx.TextSoft, maxLines = if (more) 20 else 3, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 7.dp, end = 6.dp).clickable { more = !more })
+        else if (isMovie) Text("Cargando sinopsis…", style = PType.Tiny, color = Jx.Faint, modifier = Modifier.padding(top = 7.dp))
+        Box(Modifier.padding(top = 8.dp, end = 6.dp).fillMaxWidth().height(1.dp).background(Color(0x12FFFFFF)))
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            listOf(
+                Triple("audio", "Audio", R.drawable.ic_audio), Triple("subs", "Subtítulos", R.drawable.ic_subs),
+                Triple("speed", speedLabel(vod.speed).let { if (it == "Normal") "Velocidad" else it }, R.drawable.ic_ffw10),
+                Triple("sleep", if (vod.sleepAt != 0L) "Apagado ✓" else "Apagado", R.drawable.ic_stop),
+                Triple("together", "Juntos", R.drawable.ic_together), Triple("more_p", "Más", R.drawable.ic_more),
+            ).forEach { (key, label, icon) ->
+                val on = (key == "speed" && abs(vod.speed - 1f) > 0.01f) || (key == "sleep" && vod.sleepAt != 0L)
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable { onOption(key) }.padding(vertical = 5.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(icon), null, Modifier.size(19.dp), tint = if (on) Jx.Accent else Jx.Text)
+                    Text(label, style = PType.Tiny, color = if (on) Jx.Accent else Jx.Muted, maxLines = 1)
+                }
+            }
+        }
+    }
 }
 
 /** Opciones del reproductor de películas y series (las mismas de la TV). */
@@ -556,6 +614,7 @@ fun VodSheets(vod: VodPlayback, sheet: String?, onOpen: (String) -> Unit = {}, o
             body = vod.plotOf(cur), tech = techInfo(ctx, vod.player, cur.url), onDismiss = onDismiss)
         "together" -> PhoneTogetherSheet(vod, onDismiss)
         "more" -> VodMoreSheet(vod, onOpen, onDismiss)
+        "more_p" -> VodMoreSheet(vod, onOpen, onDismiss, shownKeys = setOf("audio", "subs", "speed", "sleep", "together"))
         "episodes" -> EpisodesSheet(vod, onDismiss)
         "skip" -> SkipSheet(vod, onDismiss)
         else -> VodChoiceSheets(vod, sheet, onDismiss)
@@ -770,8 +829,8 @@ private fun vodDock(vod: VodPlayback): List<Triple<String, String, Int>> = build
 
 /** "Más": el resto de las opciones, en cuadrícula. */
 @Composable
-private fun VodMoreSheet(vod: VodPlayback, onOpen: (String) -> Unit, onDismiss: () -> Unit) {
-    val shown = vodDock(vod).map { it.first }.toSet()
+private fun VodMoreSheet(vod: VodPlayback, onOpen: (String) -> Unit, onDismiss: () -> Unit, shownKeys: Set<String>? = null) {
+    val shown = shownKeys ?: vodDock(vod).map { it.first }.toSet()
     val items = vodOptions(vod).filter { it.first !in shown && it.first != "next" }
     PlayerSheet(onDismiss) {
         Text("Más opciones", style = PType.H2, color = Jx.Text, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp))
