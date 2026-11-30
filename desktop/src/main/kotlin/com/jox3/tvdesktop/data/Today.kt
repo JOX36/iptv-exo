@@ -248,21 +248,23 @@ object Today {
         if (watching) return
         watching = true
         scope.launch {
+            var first = true
             while (true) {
-                delay(60_000)
+                // La primera revisión es pronto (al abrir el programa o al poner una alerta); luego cada minuto
+                delay(if (first) 15_000 else 60_000); first = false
                 val r = repo ?: continue
-                if (alerts.isEmpty() || !ExternalEpg.isReady() || banner.value != null) continue
+                if (alerts.isEmpty() || !ExternalEpg.isReady()) continue
                 val now = System.currentTimeMillis() / 1000
-                val found = withContext(Dispatchers.Default) { ExternalEpg.findPrograms(alerts.toList(), now, now + 10 * 60, 6) }
-                    // Que empiece en los próximos 10 min (o haya empezado hace menos de 5)
-                    .filter { (_, p) -> p.start in (now - 5 * 60)..(now + 10 * 60) }
+                // Lo que coincide con tus alertas en las próximas 24 h se vuelve un recordatorio de la guía
+                // (⏰ en la guía, aviso en pantalla y notificación de Windows un minuto antes). Igual que Android.
+                val found = withContext(Dispatchers.Default) { ExternalEpg.findPrograms(alerts.toList(), now - 5 * 60, now + 24 * 3600, 20) }
+                    .filter { (_, p) -> p.start >= now - 5 * 60 }
                 for ((chan, p) in found) {
-                    val key = "n_" + chan.key.hashCode() + "_" + p.start
+                    val key = "r_" + chan.key.hashCode() + "_" + p.start
                     if (alertPrefs.bool(key, false)) continue
                     val ch = channelFor(r, chan) ?: continue
                     alertPrefs.put(key, true)
-                    banner.value = Pick(p.title, ExternalEpg.displayName(chan), p.start, p.stop, "", ch)
-                    break
+                    Reminders.ensure(r.api.account, ch, p.toItem())
                 }
             }
         }
