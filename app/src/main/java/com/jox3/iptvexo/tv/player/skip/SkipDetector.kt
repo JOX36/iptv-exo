@@ -267,7 +267,8 @@ class SkipDetector(context: Context) {
                     }
                 } else {
                     if (ep.res.hasCredits || ep.badCredits) return@runCatching
-                    ep.res = ep.res.copy(creditsStart = startMs, dur = durMs)
+                    // La IA ve fotos cada 4 s: el comienzo se ajusta al corte de audio más cercano
+                    ep.res = ep.res.copy(creditsStart = snapCredits(ep, startMs, 4_000) ?: startMs, dur = durMs)
                     val heardUntil = AudioPrint.msOf(ep.latest[0])
                     aiTemplate(ep, "credits", startMs + 2_000, minOf(endMs, heardUntil, startMs + 90_000), 20_000)?.let { tpls += it }
                 }
@@ -387,19 +388,22 @@ class SkipDetector(context: Context) {
             }
         }
         val d = durMs
-        // Créditos estimados: si en otros capítulos duran siempre lo mismo (±4 s), se ofrece el
+        // Créditos anticipados: si en otros capítulos duran lo mismo hasta el final (±2 s), se ofrece el
         // siguiente episodio a esa altura aunque su música no se reconozca
-        if (d > 0 && ep.predictedCredits < 0 && !ep.res.hasCredits && ep.res.creditsStart != -2L && !ep.badCredits && ep.tails.size >= 3) {
-            val t = ep.tails.sorted()
-            if (t.last() - t.first() <= 8_000) {
-                ep.predictedCredits = d - t[t.size / 2]
-                publish(ep, "Créditos estimados por los otros capítulos")
+        if (d > 0 && ep.predictedCredits < 0 && !ep.res.hasCredits && ep.res.creditsStart != -2L && !ep.badCredits && ep.tails.size >= 2) {
+            predictTail(ep.tails)?.let { tail ->
+                ep.predictedCredits = d - tail
+                publish(ep, "Créditos anticipados por los otros capítulos")
             }
         }
         if (d > 0 && !ep.res.hasCredits && ep.res.creditsStart != -2L && !ep.badCredits && nowMs >= d - creditsWindowMs()) {
             locate(ep, "credits")?.let { (start, _) ->
                 if (start > d - creditsWindowMs() - 30_000 && start < d - 5_000) {
-                    ep.res = ep.res.copy(creditsStart = start, dur = d)
+                    // Lo aprendido de esta temporada y luego el corte de audio más cercano
+                    val adj = start + store.creditsAdj(ep.srv, ep.series, ep.season)
+                    val snap = snapCredits(ep, adj, 3_000)
+                    if (snap != null) store.addCreditsAdj(ep.srv, ep.series, ep.season, snap - start)
+                    ep.res = ep.res.copy(creditsStart = snap ?: adj, dur = d)
                     saveAndShare(ep, listOf(ep.id to ep.res))
                     publish(ep, "Créditos reconocidos")
                 }
@@ -535,7 +539,7 @@ class SkipDetector(context: Context) {
         val (seg, p, other) = found
         val myStart = ((from + seg.aStart + p / 4.0) * AudioPrint.HOP_MS).toLong()
         val oStart = AudioPrint.msOf(other.first + seg.bStart)
-        ep.res = ep.res.copy(creditsStart = myStart, dur = d)
+        ep.res = ep.res.copy(creditsStart = snapCredits(ep, myStart, 3_000) ?: myStart, dur = d)
         val otherRes = if (other.foreign) null else store.result(ep.srv, other.ep).copy(creditsStart = oStart, dur = other.dur)
         val tpl = Tpl("credits", ep.season, shorter(mine[p], seg.aStart, seg.aEnd, other.fp, seg.bStart, seg.bEnd))
         store.saveTemplates(ep.srv, ep.series, ep.name, listOf(tpl))
@@ -621,6 +625,25 @@ class SkipDetector(context: Context) {
         if (start <= 0) return start
         val q = quiet(ep, (start - win).coerceAtLeast(0), start + 1_000) ?: return start
         return q.minByOrNull { kotlin.math.abs(it.first * 100L + 100 - start) }!!.first * 100L + 100
+    }
+
+    /**
+     * Comienzo de los créditos en el corte de audio más cercano (null si no hay uno claro).
+     * Se busca sobre todo antes: la plantilla puede empezar unos segundos tarde, pero no se
+     * mira más de 1 s después para no cortar la última escena.
+     */
+    private fun snapCredits(ep: Ep, start: Long, win: Long): Long? {
+        if (start <= 0) return null
+        val q = quiet(ep, (start - win).coerceAtLeast(0), start + 1_000) ?: return null
+        return q.minByOrNull { kotlin.math.abs(it.first * 100L + 100 - start) }!!.first * 100L + 100
+    }
+
+    /** Cuánto duran los créditos hasta el final en el grupo más grande de capítulos que coinciden (±2 s). */
+    private fun predictTail(tails: List<Long>): Long? {
+        if (tails.size < 2) return null
+        val near = tails.map { c -> tails.filter { kotlin.math.abs(it - c) <= 2_000 } }.maxByOrNull { it.size } ?: return null
+        val enough = if (tails.size <= 3) near.size >= 2 && near.size == tails.size else near.size >= 3 && near.size >= tails.size * 0.4
+        return if (enough) near.sorted()[near.size / 2] else null
     }
 
     private fun saveAndShare(ep: Ep, results: List<Pair<String, EpSkip>>, tpls: List<Tpl> = emptyList()) {
@@ -787,6 +810,17 @@ internal class SkipStore(ctx: Context) {
     fun addEdgeAdj(srv: String, series: String, season: Int, ds: Long, de: Long) {
         val cur = prefs.getString("ea|$srv|$series|$season", "").orEmpty().split(",").filter { it.isNotBlank() }
         prefs.edit().putString("ea|$srv|$series|$season", (listOf("$ds:$de") + cur).take(6).joinToString(",")).apply()
+    }
+
+    /** Cuánto se movió el comienzo de los créditos al ajustarlo al audio (mediana de los últimos 6, ±4 s). */
+    fun creditsAdj(srv: String, series: String, season: Int): Long {
+        val l = prefs.getString("ca|$srv|$series|$season", "").orEmpty().split(",").mapNotNull { it.toLongOrNull() }
+        return if (l.isEmpty()) 0L else l.sorted()[l.size / 2].coerceIn(-4_000, 4_000)
+    }
+
+    fun addCreditsAdj(srv: String, series: String, season: Int, d: Long) {
+        val cur = prefs.getString("ca|$srv|$series|$season", "").orEmpty().split(",").filter { it.isNotBlank() }
+        prefs.edit().putString("ca|$srv|$series|$season", (listOf("$d") + cur).take(6).joinToString(",")).apply()
     }
 
     /** Duración de los créditos en capítulos de la serie (las últimas 12). */
