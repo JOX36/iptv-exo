@@ -496,7 +496,7 @@ private fun epFull(t: String): String {
 
 /** Tarjeta del reproductor en vertical: título, capítulo, avance con cuánto falta y hora de fin, sinopsis y dock. */
 @Composable
-private fun VodNowCard(vod: VodPlayback, cur: VodItem, isMovie: Boolean, favorite: Boolean, onFav: () -> Unit, onOption: (String) -> Unit) {
+private fun VodNowCard(vod: VodPlayback, cur: com.jox3.iptvexo.tv.player.VodItem, isMovie: Boolean, favorite: Boolean, onFav: () -> Unit, onOption: (String) -> Unit) {
     var more by remember(cur.id) { mutableStateOf(false) }
     Column(Modifier.padding(start = 10.dp, end = 10.dp, top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
         .background(Color(0x0DFFFFFF)).border(1.dp, Color(0x14FFFFFF), RoundedCornerShape(16.dp)).padding(start = 12.dp, end = 6.dp, top = 10.dp)) {
