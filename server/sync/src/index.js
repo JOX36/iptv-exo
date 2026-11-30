@@ -37,7 +37,7 @@ const json = (obj, status = 200) =>
   });
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     try {
       if (url.pathname === "/" && req.method === "GET") return json({ ok: true, app: "jox3-sync", v: 1 });
@@ -64,6 +64,7 @@ export default {
       if (url.pathname === "/v1/ai/pick" && req.method === "POST") return await aiPick(req, env);
       if (url.pathname === "/v1/ai/skip" && req.method === "POST") return await aiSkip(req, env);
       if (url.pathname === "/v1/logos" && req.method === "POST") return await logosGet(req, env);
+      if (url.pathname === "/v1/segments" && req.method === "GET") return await segmentsGet(url, ctx);
       // Puntajes de estabilidad compartidos (ver stab.js)
       if (url.pathname === "/v1/stab" && req.method === "POST") return await stabPost(req, env);
       if (url.pathname === "/v1/stab/get" && req.method === "POST") return await stabGet(req, env);
@@ -478,4 +479,61 @@ async function logosGet(req, env) {
     } catch (e) { /* tabla aún sin crear */ }
   }
   return new Response(JSON.stringify({ logos: out }), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+}
+
+
+// ───────────────────── Intro y créditos exactos (TheIntroDB) ─────────────────────
+// GET /v1/segments?tmdb=ID&s=TEMPORADA&e=CAPITULO&dur=MS
+// → { found, intro: [inicioMs, finMs] | null, credits: inicioMs | null, group: msDelGrupo | null, src }
+// TheIntroDB (theintrodb.org) es una base comunitaria y gratuita con los tiempos marcados por personas.
+// Se guarda en la caché de Cloudflare (no en D1: no gasta el cupo diario de escrituras).
+async function segmentsGet(url, ctx) {
+  const tmdb = parseInt(url.searchParams.get("tmdb") || "", 10);
+  const s = parseInt(url.searchParams.get("s") || "", 10);
+  const e = parseInt(url.searchParams.get("e") || "", 10);
+  const dur = parseInt(url.searchParams.get("dur") || "0", 10) || 0;
+  const head = { "content-type": "application/json" };
+  if (!(tmdb > 0 && s >= 0 && s < 200 && e > 0 && e < 5000)) return new Response(JSON.stringify({ error: "datos inválidos" }), { status: 400, headers: head });
+  // La duración se redondea a 30 s para que la caché sirva a copias casi iguales
+  const durKey = dur > 0 ? Math.round(dur / 30000) * 30000 : 0;
+  const cacheKey = new Request(`https://cache.jox3/segments/${tmdb}/${s}/${e}/${durKey}`);
+  const cache = caches.default;
+  const hit = await cache.match(cacheKey);
+  if (hit) return new Response(hit.body, { headers: head });
+
+  const q = new URLSearchParams({ tmdb_id: String(tmdb), season: String(s), episode: String(e) });
+  if (dur > 0) q.set("duration_ms", String(dur));
+  let out = { found: false, intro: null, credits: null, group: null, src: "tidb" };
+  let ok = false;
+  try {
+    const r = await fetch(`https://api.theintrodb.org/v4/media?${q}`, {
+      headers: { "accept": "application/json", "user-agent": "JOX3TV/1.0 (https://github.com/JOX36/iptv-exo)" },
+      cf: { cacheTtl: 0 },
+    });
+    out.st = r.status;
+    if (!r.ok) out.why = (await r.text()).slice(0, 160);
+    if (r.ok) {
+      ok = true;
+      const j = await r.clone().json();
+      const pick = (arr) => (Array.isArray(arr) && arr.length ? arr[0] : null);
+      const it = pick(j.intro);
+      const cr = pick(j.credits);
+      out.group = Number.isFinite(j.group_duration_ms) ? j.group_duration_ms : null;
+      if (it && Number.isFinite(it.end_ms) && it.end_ms > 0) {
+        const st = Number.isFinite(it.start_ms) ? it.start_ms : 0;
+        if (it.end_ms - st >= 5000 && it.end_ms - st <= 300000) out.intro = [st, it.end_ms];
+      }
+      if (cr && Number.isFinite(cr.start_ms) && cr.start_ms > 0) out.credits = cr.start_ms;
+      out.found = !!(out.intro || out.credits);
+    } else if (r.status === 404) {
+      ok = true; // no está en la base: también se guarda (menos tiempo)
+    }
+  } catch (err) { out.why = String(err).slice(0, 160); }
+  const body = JSON.stringify(out);
+  if (ok) {
+    // Lo encontrado se guarda 7 días; lo no encontrado, 1 día (por si alguien lo agrega)
+    const ttl = out.found ? 604800 : 86400;
+    ctx.waitUntil(cache.put(cacheKey, new Response(body, { headers: { ...head, "cache-control": `public, max-age=${ttl}` } })));
+  }
+  return new Response(body, { headers: head });
 }

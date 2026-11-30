@@ -184,6 +184,15 @@ object Tmdb {
 
     private val showIds = HashMap<String, Int>()
 
+    /** Id de TMDB de una serie (para pedir la intro exacta a TheIntroDB). null si no la encuentra. */
+    suspend fun showId(ctx: Context, series: String): Int? = withContext(Dispatchers.IO) {
+        val k = key(ctx)
+        if (k.length < 20 || series.isBlank()) return@withContext null
+        synchronized(showIds) { showIds[series.lowercase()] }?.let { return@withContext it }
+        runCatching { search(k, "tv", series)?.optInt("id")?.takeIf { it > 0 } }.getOrNull()
+            ?.also { synchronized(showIds) { showIds[series.lowercase()] = it } }
+    }
+
     /**
      * Nombre ("En español (Original)") y resumen de un capítulo según TMDB. null si no lo encuentra.
      * El resumen sirve para que la IA compare con lo que se dijo en pantalla.
