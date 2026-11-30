@@ -113,6 +113,9 @@ class SkipDetector(context: Context) {
         var eSum = FloatArray(0)
         var eCnt = IntArray(0)
         var audioMs = -1.0
+        /** Los tiempos vienen de AniSkip: se ajustan al audio, pero no se aprende de ese ajuste. */
+        var hint = false
+        var hintCredits = false
     }
 
     // ── Lo llama el reproductor ──
@@ -223,7 +226,7 @@ class SkipDetector(context: Context) {
      * Tiempos exactos de TheIntroDB para este capítulo. Mandan sobre lo aprendido con el audio
      * (salvo que el usuario haya dicho que estaba mal), y se comparten como cualquier resultado.
      */
-    fun applyExternal(epId: String, introStart: Long, introEnd: Long, creditsStart: Long) {
+    fun applyExternal(epId: String, introStart: Long, introEnd: Long, creditsStart: Long, exact: Boolean = true) {
         val g = gen
         worker.execute {
             val ep = cur ?: return@execute
@@ -234,10 +237,16 @@ class SkipDetector(context: Context) {
                 if (creditsStart > 0 && !ep.badCredits) r = r.copy(creditsStart = creditsStart)
                 if (r == ep.res) return@runCatching
                 ep.res = r.copy(dur = durMs)
-                ep.external = true; ep.introLive = false; ep.introDirty = false
+                ep.predIntro = null; ep.introLive = false
+                if (exact) { ep.external = true; ep.introDirty = false }
+                else {
+                    // AniSkip: la copia que se marcó puede durar unos segundos distinto. Se ajusta a los
+                    // cortes del audio al escucharla y se afina comparando con otros capítulos
+                    ep.hint = true; ep.introDirty = ep.res.hasIntro; ep.hintCredits = ep.res.hasCredits
+                }
                 store.saveResult(ep.srv, ep.id, ep.res, merge = false)
                 saveAndShare(ep, listOf(ep.id to ep.res), emptyList())
-                publish(ep, "Intro y créditos exactos (TheIntroDB)")
+                publish(ep, if (exact) "Intro y créditos exactos (TheIntroDB)" else "Intro y créditos del anime (AniSkip)")
             }.onFailure { Log.w("JOX3", "TheIntroDB: ${it.message}") }
         }
     }
@@ -375,7 +384,7 @@ class SkipDetector(context: Context) {
                 ep.res = ep.res.copy(introStart = ns, introEnd = ne)
                 store.saveResult(ep.srv, ep.id, ep.res, merge = false)
                 // Lo que hubo que mover, para que en los próximos capítulos ya salga ajustado
-                store.addEdgeAdj(ep.srv, ep.series, ep.season, ns - s0, ne - e0)
+                if (!ep.hint) store.addEdgeAdj(ep.srv, ep.series, ep.season, ns - s0, ne - e0)
                 publish(ep, "Intro ajustada a los silencios del audio")
             }
             store.saveHeads(ep.srv, ep.series, listOf(ep.res.introStart to ep.res.introEnd))
@@ -388,6 +397,16 @@ class SkipDetector(context: Context) {
             }
         }
         val d = durMs
+        // Créditos de AniSkip: ya sonaron unos segundos, se ajustan al corte de audio más cercano
+        if (ep.hintCredits && ep.res.hasCredits && nowMs > ep.res.creditsStart + 4_000) {
+            ep.hintCredits = false
+            snapCredits(ep, ep.res.creditsStart, 3_000)?.takeIf { it != ep.res.creditsStart }?.let { c ->
+                ep.res = ep.res.copy(creditsStart = c)
+                store.saveResult(ep.srv, ep.id, ep.res, merge = false)
+                SkipCloud.push(ep.srv, ep.series, ep.season, ep.name, results = listOf(ep.id to ep.res))
+                publish(ep, "Créditos ajustados al corte del audio")
+            }
+        }
         // Créditos anticipados: si en otros capítulos duran lo mismo hasta el final (±2 s), se ofrece el
         // siguiente episodio a esa altura aunque su música no se reconozca
         if (d > 0 && ep.predictedCredits < 0 && !ep.res.hasCredits && ep.res.creditsStart != -2L && !ep.badCredits && ep.tails.size >= 2) {

@@ -170,7 +170,7 @@ class VodPlayback(private val context: Context, private val lib: LibraryStore) {
         lookupScope.launch {
             val t = runCatching { com.jox3.iptvexo.tv.player.skip.SkipCommunity.lookup(context, cur.fav.name, season, episode, dur) }.getOrNull()
                 ?: return@launch
-            if (item?.id == cur.id) skip.applyExternal(cur.id, t.introStart, t.introEnd, t.creditsStart)
+            if (item?.id == cur.id) skip.applyExternal(cur.id, t.introStart, t.introEnd, t.creditsStart, t.exact)
         }
     }
 
