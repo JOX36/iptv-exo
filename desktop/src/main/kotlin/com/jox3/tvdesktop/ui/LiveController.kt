@@ -268,7 +268,7 @@ class LiveController(val repo: TvRepo, val player: VideoPlayer) {
         vod = session
         panel = Panel.NONE
         // Saltar intro / siguiente episodio: solo episodios en línea (no descargas ni grabaciones)
-        creditsDismissed = false; skipNotice = ""
+        creditsDismissed = false; skipNotice = ""; undoVisible = false; undoTo = -1
         val ep = session.item.kind == "episode" && !session.noHistory && session.url.startsWith("http")
         com.jox3.tvdesktop.player.Skips.begin(repo.api.account.host.takeIf { ep }, session.item.id, session.item.seriesId,
             session.season, session.title)
@@ -471,7 +471,42 @@ class LiveController(val repo: TvRepo, val player: VideoPlayer) {
             c > 0 && len > 0 && c > len * 0.6 && t >= c && t < len - 1500
     }
 
-    fun skipIntro() { intro?.let { player.seekTo(it.last) } }
+    /** Tras saltar la intro, 6 s para volver atrás (por si se comió algo). */
+    var undoVisible by mutableStateOf(false); private set
+    private var undoTo = -1L
+    private var undoJob: kotlinx.coroutines.Job? = null
+
+    fun skipIntro() {
+        val r = intro ?: return
+        // Medio segundo antes del final: mejor ver un poco de intro que perder parte del capítulo
+        val to = (r.last - 400).coerceAtLeast(player.timeMs)
+        undoTo = player.timeMs
+        player.seekTo(to)
+        undoVisible = true
+        undoJob?.cancel(); undoJob = scope.launch { kotlinx.coroutines.delay(6_000); undoVisible = false }
+    }
+
+    /** "↩ Volver": regresa a donde estaba antes de saltar. */
+    fun undoSkip() {
+        if (undoTo < 0) return
+        player.seekTo(undoTo); undoTo = -1; undoVisible = false
+    }
+
+    private var lookedUpFor = ""
+
+    /** Pide a TheIntroDB (o AniSkip si es anime) los tiempos exactos del capítulo, una vez, al conocer la duración. */
+    private fun lookupCommunity(v: VodSession) {
+        val dur = player.lengthMs
+        if (lookedUpFor == v.item.id || dur <= 0) return
+        lookedUpFor = v.item.id
+        val m = Regex("^T(\\d+)\\s*E(\\d+)").find(v.subtitle.trim()) ?: return
+        val season = m.groupValues[1].toInt(); val episode = m.groupValues[2].toInt()
+        val id = v.item.id
+        scope.launch {
+            val t = runCatching { com.jox3.tvdesktop.player.SkipCommunity.lookup(v.title, season, episode, dur) }.getOrNull() ?: return@launch
+            if (vod?.item?.id == id) com.jox3.tvdesktop.player.Skips.applyExternal(id, t.introStart, t.introEnd, t.creditsStart, t.exact)
+        }
+    }
     fun watchCredits() { creditsDismissed = true }
 
     /** Cada medio segundo mientras se ve: duración para estimar créditos y saltar la intro sola si se eligió. */
@@ -480,6 +515,7 @@ class LiveController(val repo: TvRepo, val player: VideoPlayer) {
         com.jox3.tvdesktop.player.Skips.tick(player.lengthMs)
         // La IA aprende la intro y los créditos mirando fotos chicas (solo episodios en línea)
         val isEp = v.item.kind == "episode" && !v.noHistory && v.url.startsWith("http")
+        if (isEp) lookupCommunity(v)
         com.jox3.tvdesktop.player.SkipVision.tick(player, if (isEp) v.item.id else null, v.title,
             player.state == com.jox3.tvdesktop.player.PlayState.Playing)
         if (com.jox3.tvdesktop.player.Skips.autoSkip && introVisible && autoSkippedFor != v.item.id &&
