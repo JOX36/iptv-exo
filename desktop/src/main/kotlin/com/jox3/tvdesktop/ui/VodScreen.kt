@@ -173,8 +173,8 @@ fun VodScreen(live: LiveController, section: Section, onPlay: (VodSession, Long)
         }
     }
     val shown = remember(tiles, filter, sort) {
-        val q = TvRepo.normalize(filter.trim())
-        val base = tiles?.getOrNull().orEmpty().let { l -> if (q.isEmpty()) l else l.filter { TvRepo.normalize(it.name).contains(q) } }
+        // Sin tildes ni mayúsculas y las palabras en cualquier orden: "naruto ship" → "Naruto Shippuden"
+        val base = tiles?.getOrNull().orEmpty().let { l -> if (filter.isBlank()) l else l.filter { com.jox3.tvdesktop.data.TitleFilter.matches(it.name, filter) } }
         when (sort) {
             Sort.SERVER -> base
             Sort.RECENT -> base.sortedByDescending { it.added }
@@ -234,9 +234,13 @@ fun VodScreen(live: LiveController, section: Section, onPlay: (VodSession, Long)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text((allCats.firstOrNull { it.id == selected?.id } ?: selected)?.name.orEmpty().removePrefix("★  "), color = Jx.Text, fontFamily = Exo2, fontWeight = FontWeight.SemiBold,
                             fontSize = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        tiles?.getOrNull()?.let { Text("${shown.size}", color = Jx.Faint, fontFamily = Exo2, fontSize = 13.sp) }
+                        tiles?.getOrNull()?.let { all ->
+                            Text(if (filter.isBlank()) "${shown.size}" else "${shown.size} de ${all.size}", color = Jx.Faint, fontFamily = Exo2, fontSize = 13.sp)
+                        }
                         Spacer(Modifier.width(12.dp))
-                        SearchField(filter, { filter = it }, if (isMovies) "Buscar película" else "Buscar serie", Modifier.width(260.dp))
+                        val catName = (allCats.firstOrNull { it.id == selected?.id } ?: selected)?.name.orEmpty().removePrefix("★  ").trim()
+                        SearchField(filter, { filter = it }, if (catName.isNotBlank()) "Buscar en $catName" else if (isMovies) "Buscar película" else "Buscar serie",
+                            Modifier.width(280.dp))
                         Spacer(Modifier.width(8.dp))
                         SortChip(sort) { sort = it; Settings.put("$key.sort", it.name) }
                         Spacer(Modifier.width(8.dp))
