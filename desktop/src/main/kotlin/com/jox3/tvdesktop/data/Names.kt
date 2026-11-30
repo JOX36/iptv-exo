@@ -59,8 +59,32 @@ object Names {
     private val ES = java.util.Locale.forLanguageTag("es")
 
     /** Nombre de canal para mostrar: limpio y en MAYÚSCULAS (se lee mejor a distancia). */
+    private val EP_CODE = Regex("(?i)^.*?(?:\\bS\\s?\\d{1,2}\\s?[ .x-]?\\s?E\\s?\\d{1,3}\\b|\\b\\d{1,2}x\\d{1,3}\\b|\\bT\\d{1,2}\\s?E\\d{1,3}\\b)\\s*[-–—|:·.]*\\s*")
+    private val EP_EDGES = Regex("^[\\s\\-–—|:·.]+|[\\s\\-–—|:·.]+$")
+
+    /**
+     * Nombre limpio de un capítulo: los servidores suelen mandar "Los Simpson - S04E01 - Kampamento Krusty".
+     * Se quita la serie y el código de temporada/capítulo → "Kampamento Krusty". Si no queda nada, "".
+     */
+    fun episodeTitle(raw: String, series: String = ""): String {
+        var t = raw.trim()
+        if (t.isEmpty()) return ""
+        EP_CODE.find(t)?.let { m -> if (m.range.first == 0) t = t.substring(m.range.last + 1) }
+        val sr = series.replace(Regex("\\s*\\(\\d{4}\\)\\s*$"), "").trim()
+        if (sr.length >= 3 && t.startsWith(sr, ignoreCase = true)) t = t.substring(sr.length)
+        t = t.replace(EP_EDGES, "").trim()
+        if (sr.isNotEmpty() && t.equals(sr, ignoreCase = true)) return ""
+        if (Regex("(?i)^(episodio|episode|cap[ií]tulo|ep\\.?)\\s*\\d+$").matches(t)) return ""
+        return t
+    }
+
     fun channel(raw: String): String {
         var s = clean(raw)
+        // País completo delante con ":" o "|": "COLOMBIA: CARACOL #2", "ARGENTINA | TYC SPORTS", "USA: ESPN"
+        COUNTRY_PREFIX.find(s)?.let { m ->
+            val c = plain(m.groupValues[1]).uppercase(ES).trim()
+            if (m.groupValues[2].trim().length >= 2 && (COUNTRIES.any { it.first == c } || c in CODES)) s = m.groupValues[2].trim()
+        }
         // País pegado delante sin separador: "COL CARACOL", "MEX Las Estrellas" (códigos de 3 letras)
         LEAD_COUNTRY.find(s)?.let { m -> if (m.groupValues[2].length >= 2) s = m.groupValues[2] }
         // Códigos internos al final: "70-61", y el número pegado a la calidad ("SD 70" → "SD")
@@ -133,7 +157,9 @@ object Names {
     }
 
     /** Adornos en las puntas ("-★-", "**", "~", "•", "|", "=="). No quita "+" de "+18" ni "!" de un título. */
-    private val SHARED = Regex("^\\s*([^|│┃¦•●]{1,20}?)\\s*[|│┃¦•●]\\s*(.+)$")
+    private val SHARED = Regex("^\\s*([^|│┃¦•●:]{1,20}?)\\s*[|│┃¦•●:]\\s*(.+)$")
+    /** "COLOMBIA: CARACOL", "ARGENTINA | TYC": un país completo (o su código) delante. */
+    private val COUNTRY_PREFIX = Regex("^\\s*([^:|│┃¦]{2,24}?)\\s*[:|│┃¦]\\s*(.+)$")
     private val EDGE_START = Regex("^[\\s\\-–—_*~=•●·.:|/\\\\#>»«›‹]+")
     private val EDGE_END = Regex("[\\s\\-–—_*~=•●·:|/\\\\#<»«›‹]+$")
     /** Número de copia entre comillas angulares: "»1«", "«2»". */

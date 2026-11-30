@@ -2,6 +2,7 @@ package com.jox3.tvdesktop.data
 
 import com.jox3.tvdesktop.core.JsonPrefs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.MediaType.Companion.toMediaType
@@ -57,13 +58,50 @@ object ChannelLogos {
         return cached(k)?.ifEmpty { null } ?: base(k)?.let { cached(it) }.orEmpty()
     }
 
-    /** Los canales sin logo reciben el que se encuentre (consulta al servidor de la app lo que falte, máx. 2,5 s). */
+    /** Enlace del servidor → logo de reemplazo (si el del servidor no carga, la imagen usa este). */
+    private val alt = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** El logo de reemplazo para un enlace que no cargó ("" si no hay). */
+    fun altFor(url: String): String = if (url.isBlank()) "" else alt[url].orEmpty()
+
+    /** Para una imagen que no cargó: el reemplazo de su enlace o, si no hay, el logo encontrado por el nombre. */
+    fun altFor(url: String, title: String): String = altFor(url).ifEmpty { known(title) }
+
+    /** Para favoritos y recientes guardados: su imagen (con reemplazo si se rompe) o el logo encontrado por nombre. */
+    fun logoFor(image: String, name: String): String {
+        if (image.isBlank()) return known(name)
+        known(name).takeIf { it.isNotEmpty() && it != image }?.let { alt[image] = it }
+        return image
+    }
+
+    /**
+     * Los canales sin logo reciben el que se encuentre; los que traen uno quedan con un reemplazo
+     * por si su enlace está roto (muchos servidores tienen logos que ya no cargan). Consulta al
+     * servidor de la app lo que falte, máx. 2,5 s. (Igual que Android.)
+     */
     suspend fun fill(list: List<Channel>): List<Channel> {
-        if (list.none { it.logo.isBlank() }) return list
-        val need = list.filter { it.logo.isBlank() }.map { key(it.name) }.filter { it.length >= 2 }
-        val ask = need.flatMap { listOfNotNull(it, base(it)) }.distinct().filter { cached(it) == null }
-        if (ask.isNotEmpty()) withTimeoutOrNull(2_500) { fetch(ask) }
-        return list.map { c -> if (c.logo.isBlank()) known(c.name).takeIf { it.isNotEmpty() }?.let { c.copy(logo = it) } ?: c else c }
+        if (list.isEmpty()) return list
+        val ask = missing(list.map { it.name })
+        // Lo que no alcance en 2,5 s (listas enormes, como el catálogo completo) sigue en segundo plano
+        if (ask.isNotEmpty() && withTimeoutOrNull(2_500) { fetch(ask) } == null) warm(list.map { it.name })
+        return list.map { c ->
+            val found = known(c.name)
+            when {
+                found.isEmpty() -> c
+                c.logo.isBlank() -> c.copy(logo = found)
+                else -> { if (found != c.logo) alt[c.logo] = found; c }
+            }
+        }
+    }
+
+    private fun missing(names: List<String>): List<String> =
+        names.map { key(it) }.filter { it.length >= 2 }.flatMap { listOfNotNull(it, base(it)) }.distinct().filter { cached(it) == null }
+
+    private val bg = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+
+    /** Busca en segundo plano los logos de estos canales (p. ej. el catálogo guardado de la búsqueda). */
+    fun warm(names: List<String>) {
+        bg.launch { val ask = missing(names); if (ask.isNotEmpty()) fetch(ask) }
     }
 
     private suspend fun fetch(keys: List<String>) = withContext(Dispatchers.IO) {

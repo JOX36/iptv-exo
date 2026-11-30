@@ -91,4 +91,17 @@ class NamesTest {
         listOf("No Data", "NO DATA", "No Information", "Sin información", "N/A", "---").forEach { kotlin.test.assertTrue(Names.isEmptyProgram(it), it) }
         listOf("Rosalinda", "Noticias Caracol", "Data Science", "No Mires Arriba").forEach { kotlin.test.assertFalse(Names.isEmptyProgram(it), it) }
     }
+
+    @Test fun sinPaisDelante() {
+        Names.channel("COLOMBIA: CARACOL #2 • HD").let { kotlin.test.assertTrue(it.startsWith("CARACOL"), it) }
+        assertEquals("ATV", Names.channel("PERÚ | ATV"))
+        Names.channel("24/7: LOS SIMPSONS").let { kotlin.test.assertTrue(it.startsWith("24/7"), it) }
+    }
+
+    @Test fun nombreDelCapitulo() {
+        assertEquals("Kampamento Krusty", Names.episodeTitle("Los Simpson - S04E01 - Kampamento Krusty", "Los Simpson"))
+        assertEquals("El examen", Names.episodeTitle("1x05 - El examen", "Serie"))
+        assertEquals("Pilot", Names.episodeTitle("Breaking Bad: Pilot", "Breaking Bad (2008)"))
+        assertEquals("", Names.episodeTitle("Naruto S01E05", "Naruto"))
+    }
 }
