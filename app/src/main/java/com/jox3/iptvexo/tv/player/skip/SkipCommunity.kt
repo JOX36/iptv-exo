@@ -79,8 +79,6 @@ object SkipCommunity {
                 out += mal to (if (o.isNull("themoviedb-season")) null else o.optInt("themoviedb-season"))
             }
         }   // "null" = no es anime conocido: lista vacía
-        // Si TheIntroDB no respondió y no hubo nada, no se guarda: se vuelve a probar la próxima vez
-        if (t == null && tidb == null) return@withContext null
         prefs.edit().putString(ck, "${System.currentTimeMillis()}#" + out.joinToString(",") { "${it.first}:${it.second ?: ""}" }).apply()
         return out
     }
