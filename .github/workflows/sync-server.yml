@@ -121,6 +121,10 @@ jobs:
           echo "::notice::TheIntroDB Simpson T4E1: $(head -c 200 /tmp/seg.json)"
           curl -sS "$U/v1/segments?tmdb=1877&s=1&e=1&dur=1380000" | tee /tmp/seg2.json; echo
           echo "::notice::TheIntroDB Phineas T1E1: $(head -c 200 /tmp/seg2.json)"
+          # TheIntroDB directo (desde GitHub): ¿tiene datos de estas series?
+          for q in "tmdb_id=456&season=4&episode=1" "tmdb_id=1877&season=1&episode=1" "tmdb_id=46260&season=1&episode=5"; do
+            echo "::notice::TIDB $q → $(curl -sS -H 'user-agent: JOX3TV/1.0' "https://api.theintrodb.org/v4/media?$q" | head -c 400)"
+          done
           # Logos de canales: responde (aunque la tabla esté vacía)
           curl -sS -X POST "$U/v1/logos" -H 'content-type: application/json' -d '{"k":["espn","tycsports"]}' | tee /tmp/logos.json; echo
           grep -q '"logos"' /tmp/logos.json || { echo "::error::/v1/logos no responde"; exit 1; }
