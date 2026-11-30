@@ -477,7 +477,7 @@ fun VodScreen(vod: VodPlayback, lib: LibraryStore, onFullscreen: () -> Unit, onC
                         }
                         Column(Modifier.weight(1f)) {
                             Text(ep.title, style = PType.Label, color = if (playing) Jx.Accent else Jx.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(if (playing) "Reproduciendo" else "", style = PType.Tiny, color = Jx.Muted)
+                            Text(if (playing) "Reproduciendo" else ep.meta, style = PType.Tiny, color = if (playing) Jx.Accent else Jx.Muted)
                         }
                     }
                 }
@@ -819,7 +819,7 @@ private fun EpisodesSheet(vod: VodPlayback, onDismiss: () -> Unit) {
                     RemoteImage(ep.image, ep.title, Modifier.width(96.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)))
                     Column(Modifier.weight(1f)) {
                         Text(ep.title, style = PType.Small, color = if (playing) Jx.Accent else Jx.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (playing) Text("Reproduciendo", style = PType.Tiny, color = Jx.Muted)
+                        Text(if (playing) "Reproduciendo" else ep.meta, style = PType.Tiny, color = if (playing) Jx.Accent else Jx.Muted)
                     }
                 }
             }

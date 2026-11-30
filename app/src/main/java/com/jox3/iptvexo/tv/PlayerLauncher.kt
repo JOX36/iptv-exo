@@ -102,6 +102,6 @@ class PlayerLauncher {
         @Volatile var current: PlayerLauncher? = null
 
         fun episodeName(series: String, e: Episode) =
-            "$series · T${e.season}E${e.num}" + if (e.title.isNotBlank() && !e.title.contains(series, true)) " - ${e.title}" else ""
+            "$series · T${e.season}E${e.num}" + if (e.title.isNotBlank() && !e.title.equals(series, true)) " - ${e.title}" else ""
     }
 }

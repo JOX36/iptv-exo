@@ -57,6 +57,25 @@ object Names {
     private val ES = java.util.Locale("es")
 
     /** Nombre de canal para mostrar: limpio y en MAYÚSCULAS (se lee mejor a distancia). */
+    private val EP_CODE = Regex("(?i)^.*?(?:\\bS\\s?\\d{1,2}\\s?[ .x-]?\\s?E\\s?\\d{1,3}\\b|\\b\\d{1,2}x\\d{1,3}\\b|\\bT\\d{1,2}\\s?E\\d{1,3}\\b)\\s*[-–—|:·.]*\\s*")
+    private val EP_EDGES = Regex("^[\\s\\-–—|:·.]+|[\\s\\-–—|:·.]+$")
+
+    /**
+     * Nombre limpio de un capítulo: los servidores suelen mandar "Los Simpson - S04E01 - Kampamento Krusty".
+     * Se quita la serie y el código de temporada/capítulo → "Kampamento Krusty". Si no queda nada, "".
+     */
+    fun episodeTitle(raw: String, series: String = ""): String {
+        var t = raw.trim()
+        if (t.isEmpty()) return ""
+        EP_CODE.find(t)?.let { m -> if (m.range.first == 0) t = t.substring(m.range.last + 1) }
+        val sr = series.replace(Regex("\\s*\\(\\d{4}\\)\\s*$"), "").trim()
+        if (sr.length >= 3 && t.startsWith(sr, ignoreCase = true)) t = t.substring(sr.length)
+        t = t.replace(EP_EDGES, "").trim()
+        if (sr.isNotEmpty() && t.equals(sr, ignoreCase = true)) return ""
+        if (Regex("(?i)^(episodio|episode|cap[ií]tulo|ep\\.?)\\s*\\d+$").matches(t)) return ""
+        return t
+    }
+
     fun channel(raw: String): String {
         var s = clean(raw)
         // País completo delante con ":" o "|": "COLOMBIA: CARACOL #2", "ARGENTINA | TYC SPORTS", "USA: ESPN"
