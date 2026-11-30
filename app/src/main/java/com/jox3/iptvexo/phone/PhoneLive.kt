@@ -89,33 +89,6 @@ fun LiveVideo(live: LivePlayback, fullscreen: Boolean, onFullscreen: () -> Unit,
     // ¿Qué estoy viendo? (la IA mira la imagen)
     var whatSheet by remember { mutableStateOf(false) }
     val whatCh = live.current
-    // En pantalla completa sale como los demás menús: panel translúcido a la izquierda con el video detrás
-    if (whatSheet && whatCh != null) androidx.compose.runtime.CompositionLocalProvider(LocalSidePanels provides (fullscreen || LocalSidePanels.current)) { PlayerSheet({ whatSheet = false }) {
-        val wctx = LocalContext.current
-        var ask by remember(whatCh.id) { mutableStateOf(0) }
-        val res by produceState<Result<com.jox3.iptvexo.tv.player.FrameWatch.What>?>(null, whatCh.id, ask) {
-            value = null
-            val now = repo?.cachedEpg(whatCh)?.let { repo.nowPlaying(it) }
-            value = com.jox3.iptvexo.tv.player.FrameWatch.identify(wctx, whatCh.name, now?.label.orEmpty(), now?.description.orEmpty(), now?.episode.orEmpty())
-        }
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val r = res
-            when {
-                r == null -> Text("✨ Mirando y escuchando…", style = PType.Label, color = Jx.Accent)
-                r.isFailure -> Text(r.exceptionOrNull()?.message ?: "No se pudo.", style = PType.Body, color = Jx.Muted)
-                else -> r.getOrNull()?.let { w ->
-                    Text("✨ " + w.title.ifBlank { "Esto es lo que veo" }, style = PType.H2, color = Jx.Text)
-                    if (w.episodeLine.isNotBlank()) Text("📺 " + w.episodeLine, style = PType.Label, color = Jx.Accent)
-                    if (w.why.isNotBlank()) Text("✔ " + w.why, style = PType.Tiny, color = Jx.Muted)
-                    if (w.alternatives.isNotEmpty()) Text("No estoy seguro del capítulo. Podría ser: " + w.alternatives.joinToString(" · "),
-                        style = PType.Small, color = Jx.TextSoft)
-                    Text(w.text, style = PType.Body, color = Jx.TextSoft)
-                    w.facts.forEach { f -> Text("• $f", style = PType.Small, color = Jx.Muted) }
-                }
-            }
-            PButton("Preguntar de nuevo", Modifier.fillMaxWidth(), primary = false) { ask++ }
-        }
-    } }
     val casting = LocalCast.current?.connectedTo != null
     Box(modifier.background(Color.Black)) {
         if (ch == null) {
@@ -211,6 +184,34 @@ fun LiveVideo(live: LivePlayback, fullscreen: Boolean, onFullscreen: () -> Unit,
             }
         }
     }
+    // ¿Qué estoy viendo? se dibuja DESPUÉS del video: en pantalla completa es un panel (no una ventana aparte) y antes quedaba tapado
+    // En pantalla completa sale como los demás menús: panel translúcido a la izquierda con el video detrás
+    if (whatSheet && whatCh != null) androidx.compose.runtime.CompositionLocalProvider(LocalSidePanels provides (fullscreen || LocalSidePanels.current)) { PlayerSheet({ whatSheet = false }) {
+        val wctx = LocalContext.current
+        var ask by remember(whatCh.id) { mutableStateOf(0) }
+        val res by produceState<Result<com.jox3.iptvexo.tv.player.FrameWatch.What>?>(null, whatCh.id, ask) {
+            value = null
+            val now = repo?.cachedEpg(whatCh)?.let { repo.nowPlaying(it) }
+            value = com.jox3.iptvexo.tv.player.FrameWatch.identify(wctx, whatCh.name, now?.label.orEmpty(), now?.description.orEmpty(), now?.episode.orEmpty())
+        }
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val r = res
+            when {
+                r == null -> Text("✨ Mirando y escuchando…", style = PType.Label, color = Jx.Accent)
+                r.isFailure -> Text(r.exceptionOrNull()?.message ?: "No se pudo.", style = PType.Body, color = Jx.Muted)
+                else -> r.getOrNull()?.let { w ->
+                    Text("✨ " + w.title.ifBlank { "Esto es lo que veo" }, style = PType.H2, color = Jx.Text)
+                    if (w.episodeLine.isNotBlank()) Text("📺 " + w.episodeLine, style = PType.Label, color = Jx.Accent)
+                    if (w.why.isNotBlank()) Text("✔ " + w.why, style = PType.Tiny, color = Jx.Muted)
+                    if (w.alternatives.isNotEmpty()) Text("No estoy seguro del capítulo. Podría ser: " + w.alternatives.joinToString(" · "),
+                        style = PType.Small, color = Jx.TextSoft)
+                    Text(w.text, style = PType.Body, color = Jx.TextSoft)
+                    w.facts.forEach { f -> Text("• $f", style = PType.Small, color = Jx.Muted) }
+                }
+            }
+            PButton("Preguntar de nuevo", Modifier.fillMaxWidth(), primary = false) { ask++ }
+        }
+    } }
 }
 
 /**
