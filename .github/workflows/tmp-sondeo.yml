@@ -1,0 +1,15 @@
+name: Sondeo anime (temporal)
+on:
+  push:
+    branches: [tmp-sondeo-anime]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          set +e
+          for id in 46260 31910 37854 1429; do echo "== ARM tmdb $id"; curl -sS -m 20 "https://arm.haglund.dev/api/v2/themoviedb?id=$id"; echo; done
+          echo "== Jikan 20"; curl -sS -m 20 "https://api.jikan.moe/v4/anime/20" | head -c 700; echo
+          echo "== AniSkip 20/1"; curl -sS -m 20 "https://api.aniskip.com/v2/skip-times/20/1?types=op&types=ed&types=mixed-op&types=mixed-ed&types=recap&episodeLength=0"; echo
+          echo "== AniSkip 20/100 len"; curl -sS -m 20 "https://api.aniskip.com/v2/skip-times/20/100?types=op&types=ed&episodeLength=1400"; echo
+          echo "== AniSkip 1735/5"; curl -sS -m 20 "https://api.aniskip.com/v2/skip-times/1735/5?types=op&types=ed&episodeLength=0"; echo
