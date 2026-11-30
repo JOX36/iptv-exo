@@ -310,7 +310,8 @@ class SkipDetector(context: Context) {
         if (rate > 0) {
             if (startMs >= 0) ep.audioMs = startMs
             if (ep.audioMs >= 0) {
-                val step = 1000.0 / rate
+                // Las muestras llegan ya convertidas a AudioPrint.SR (el "rate" es el del video, no el de estas muestras)
+                val step = 1000.0 / AudioPrint.SR
                 var t = ep.audioMs
                 for (i in 0 until n) {
                     val b = (t / 100).toInt()
