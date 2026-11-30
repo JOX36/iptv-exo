@@ -126,16 +126,55 @@ private fun CatalogScreen(repo: TvRepo, section: Section, title: String, load: s
         }
 
         Column(Modifier.weight(1f).fillMaxHeight().padding(top = 27.dp)) {
-            val list = items?.getOrNull()
-            Row(Modifier.fillMaxWidth().padding(start = 28.dp, end = 40.dp, bottom = 6.dp), verticalAlignment = Alignment.Bottom) {
+            val all = items?.getOrNull()
+            // Buscar solo en esta categoría de este servidor, con el teclado de la app (sin el del sistema)
+            var query by remember(selectedId) { mutableStateOf("") }
+            var keyboard by remember(selectedId) { mutableStateOf(false) }
+            val searchReq = remember { FocusRequester() }
+            val firstKeyReq = remember { FocusRequester() }
+            val list = all?.let { l -> if (query.isBlank()) l else l.filter { com.jox3.iptvexo.tv.data.TitleFilter.matches(it.name, query) } }
+            LaunchedEffect(keyboard) { if (keyboard) { delay(60); runCatching { firstKeyReq.requestFocus() } } }
+            androidx.activity.compose.BackHandler(enabled = keyboard) { keyboard = false; runCatching { searchReq.requestFocus() } }
+            Row(Modifier.fillMaxWidth().padding(start = 28.dp, end = 40.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text(selected?.name.orEmpty(), style = Type.H1, color = Jx.Text, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (list != null) Text("${list.size} títulos", style = Type.Label, color = Jx.Faint)
+                if (all != null) Text(if (query.isBlank()) "${all.size} títulos" else "${list?.size ?: 0} de ${all.size}", style = Type.Label, color = Jx.Faint)
+                if (!all.isNullOrEmpty()) FocusSurface(
+                    onClick = { keyboard = !keyboard },
+                    modifier = Modifier.height(38.dp).focusRequester(searchReq),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(19.dp),
+                    container = if (query.isNotBlank()) Color(0x3322C3EE) else Jx.Surface,
+                    content = if (query.isNotBlank()) Jx.Accent else Jx.TextSoft,
+                ) {
+                    Row(Modifier.fillMaxHeight().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        com.jox3.iptvexo.tv.ui.JxIcon(com.jox3.iptvexo.R.drawable.tv_ic_search, 16.dp)
+                        Text(if (query.isBlank()) "Buscar aquí" else "\u201c$query\u201d", style = Type.Label, maxLines = 1)
+                    }
+                }
+            }
+            if (keyboard) Column(Modifier.padding(start = 28.dp, end = 40.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                "ABCDEFGHIJKLMNÑOPQRSTUVWXYZ0123456789".map { it.toString() }.chunked(13).forEachIndexed { r, row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        row.forEachIndexed { c, k ->
+                            Key(k, Modifier.weight(1f).let { if (r == 0 && c == 0) it.focusRequester(firstKeyReq) else it }) { query = (query + k.lowercase()).take(40) }
+                        }
+                        repeat(13 - row.size) { androidx.compose.foundation.layout.Box(Modifier.weight(1f)) }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Key("Espacio", Modifier.weight(1f)) { if (query.isNotEmpty() && !query.endsWith(" ")) query += " " }
+                    Key("Borrar", Modifier.weight(1f)) { query = query.dropLast(1) }
+                    Key("Limpiar", Modifier.weight(1f)) { query = "" }
+                    Key("Listo ▼", Modifier.weight(1f)) { keyboard = false; if (!list.isNullOrEmpty()) runCatching { gridReq.requestFocus() } else runCatching { searchReq.requestFocus() } }
+                }
             }
             when {
                 items == null -> StatusBox("Cargando…")
-                list == null -> StatusBox("No se pudo cargar la categoría", onRetry = { reload++ })
-                list.isEmpty() -> StatusBox("Categoría vacía")
+                all == null || list == null -> StatusBox("No se pudo cargar la categoría", onRetry = { reload++ })
+                all.isEmpty() -> StatusBox("Categoría vacía")
+                list.isEmpty() -> StatusBox("No hay \u201c${query.trim()}\u201d en esta categoría")
                 else -> LazyVerticalGrid(
                     columns = GridCells.Adaptive(112.dp),
                     modifier = Modifier.fillMaxSize().focusRequester(gridReq).focusMemoryGroup(gridMem),

@@ -302,15 +302,46 @@ fun PhoneCatalog(repo: TvRepo, section: Section, onOpenMovie: (Movie) -> Unit, o
             if (i >= 0) runCatching { chips.animateScrollToItem(i) }
         }
         if (catSheet) CategorySheet(list, selected, onPick = { selected = it.id }) { catSheet = false }
-        val e = entries
+        // Buscar solo en esta categoría (de este servidor): filtra mientras se escribe
+        var query by remember(selected) { mutableStateOf("") }
+        val all = entries
+        if (!all.isNullOrEmpty()) {
+            val catName = list.firstOrNull { it.id == selected }?.name.orEmpty()
+            val focus = androidx.compose.ui.platform.LocalFocusManager.current
+            OutlinedTextField(
+                value = query, onValueChange = { query = it.take(60) },
+                placeholder = { Text("Buscar en $catName", style = PType.Small, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                leadingIcon = { androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(R.drawable.tv_ic_search), null,
+                    Modifier.size(18.dp), tint = Jx.Muted) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) androidx.compose.material3.IconButton(onClick = { query = "" }) {
+                        androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_close), "Borrar", Modifier.size(18.dp), tint = Jx.Muted)
+                    }
+                },
+                singleLine = true, textStyle = PType.Small,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { focus.clearFocus() }),
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Jx.Accent, unfocusedBorderColor = Jx.Line,
+                    focusedTextColor = Jx.Text, unfocusedTextColor = Jx.Text, cursorColor = Jx.Accent),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
+        val e = all?.let { l -> if (query.isBlank()) l else l.filter { com.jox3.iptvexo.tv.data.TitleFilter.matches(it.name, query) } }
+        if (query.isNotBlank() && all != null) Text("${e?.size ?: 0} de ${all.size}", style = PType.Tiny, color = Jx.Faint,
+            modifier = Modifier.padding(horizontal = 18.dp))
         when {
             e == null -> CenterText("Cargando…")
+            e.isEmpty() && query.isNotBlank() -> CenterText("No hay \u201c${query.trim()}\u201d en esta categoría")
             e.isEmpty() -> CenterText("Categoría vacía")
             else -> {
-              val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState(spot.index, spot.offset)
+              // Buscando: la lista empieza arriba (sin tocar el lugar guardado de la categoría completa)
+              val gridState = if (query.isBlank()) androidx.compose.foundation.lazy.grid.rememberLazyGridState(spot.index, spot.offset)
+                  else androidx.compose.runtime.key(query) { androidx.compose.foundation.lazy.grid.rememberLazyGridState() }
               val gridCat = selected
+              val searching = query.isNotBlank()
               DisposableEffect(gridState) {
-                  onDispose { if (spot.catId == gridCat) { spot.index = gridState.firstVisibleItemIndex; spot.offset = gridState.firstVisibleItemScrollOffset } }
+                  onDispose { if (!searching && spot.catId == gridCat) { spot.index = gridState.firstVisibleItemIndex; spot.offset = gridState.firstVisibleItemScrollOffset } }
               }
               LazyVerticalGrid(
                 columns = GridCells.Adaptive(108.dp),

@@ -308,7 +308,7 @@ fun SearchScreen(repo: TvRepo, nav: Nav, host: TvHost, account: Account, account
 }
 
 @Composable
-private fun Key(label: String, modifier: Modifier, onClick: () -> Unit) {
+internal fun Key(label: String, modifier: Modifier, onClick: () -> Unit) {
     FocusSurface(
         onClick = onClick,
         modifier = modifier.height(36.dp),
