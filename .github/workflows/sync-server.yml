@@ -63,6 +63,15 @@ jobs:
           workingDirectory: server/sync
           command: d1 execute jox3 --remote --command "SELECT datetime(ts/1000,'unixepoch') AS cuando, n, ver, device, android, type, substr(msg,1,120) AS msg, ram, doing, substr(sig,1,160) AS sig FROM app_errors ORDER BY ts DESC LIMIT 20"
 
+      - name: Traza de los últimos errores (congelada y de Java)
+        uses: cloudflare/wrangler-action@v3
+        continue-on-error: true
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: server/sync
+          command: d1 execute jox3 --remote --command "SELECT ver, type, substr(trace,1,3500) AS trace FROM app_errors WHERE type NOT IN ('SinMemoria','CerradaPorSistema','CierreSinAviso') ORDER BY ts DESC LIMIT 3"
+
       - name: Probar que responde
         env:
           URL: ${{ steps.deploy.outputs.deployment-url }}
