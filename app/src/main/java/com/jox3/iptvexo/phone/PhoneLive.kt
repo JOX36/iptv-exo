@@ -374,24 +374,31 @@ private fun ChannelRow(c: Channel, repo: TvRepo, playing: Boolean, favorite: Boo
                 }
             }
             if (now != null) {
+                // Cada programa es un bloque que ocupa lo que dura (mínimo un tercio para que se lea).
+                // El de ahora se va llenando; el siguiente lleva su hora y nombre, y al tocarlo avisa 🔔
                 val nowDur = (now.end - now.start).coerceAtLeast(60_000L).toFloat()
                 val nextDur = next?.let { (it.end - it.start).coerceAtLeast(60_000L).toFloat() }
-                Row(Modifier.fillMaxWidth().height(6.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Box(Modifier.weight(nowDur).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(Color(0x3322C3EE))) {
-                        Box(Modifier.fillMaxHeight().fillMaxWidth(now.progress()).background(if (playing) Jx.Accent else Color(0xFF7FD9F0)))
+                val total = nowDur + (nextDur ?: 0f)
+                val wNow = if (nextDur == null) 1f else (nowDur / total).coerceIn(0.34f, 0.66f)
+                Row(Modifier.fillMaxWidth().height(30.dp).padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Box(Modifier.weight(wNow).fillMaxHeight().clip(RoundedCornerShape(6.dp)).background(Color(0x2622C3EE))) {
+                        Box(Modifier.fillMaxHeight().fillMaxWidth(now.progress())
+                            .background(if (playing) Color(0x8022C3EE) else Color(0x5522C3EE)))
+                        Text("ahora", style = PType.Tiny, color = Jx.TextSoft, maxLines = 1,
+                            modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 7.dp))
                     }
-                    if (nextDur != null) Box(Modifier.weight(nextDur).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(Color(0x24FFFFFF)))
+                    if (next != null) {
+                        val rem = com.jox3.iptvexo.tv.data.Reminders.has(ctx, repo.api.account, c, next)
+                        Row(Modifier.weight(1f - wNow).fillMaxHeight().clip(RoundedCornerShape(6.dp))
+                            .background(if (rem) Color(0x2EFFC861) else Color(0x1AFFFFFF))
+                            .clickable { com.jox3.iptvexo.tv.data.Reminders.toggleWithToast(ctx, repo.api.account, c, next) }
+                            .padding(horizontal = 7.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text((if (rem) "🔔 " else "") + clock(next.start), style = PType.Tiny, color = if (rem) Jx.Gold else Jx.Muted, maxLines = 1)
+                            Text(next.label, style = PType.Tiny, color = Jx.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                 }
-                // Lo que sigue: tocarlo pone o quita el aviso 🔔
-                if (next != null) {
-                    val rem = com.jox3.iptvexo.tv.data.Reminders.has(ctx, repo.api.account, c, next)
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
-                        .clickable { com.jox3.iptvexo.tv.data.Reminders.toggleWithToast(ctx, repo.api.account, c, next) }
-                        .padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text((if (rem) "🔔 " else "") + clock(next.start), style = PType.Tiny, color = if (rem) Jx.Gold else Jx.Muted, maxLines = 1)
-                        Text(next.label, style = PType.Tiny, color = Jx.TextSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                } else Spacer(Modifier.height(4.dp))
             } else Text(if (epg == null) "Cargando guía…" else "Sin guía", style = PType.Tiny, color = Jx.Faint,
                 modifier = Modifier.padding(bottom = 4.dp))
         }
