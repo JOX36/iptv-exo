@@ -296,9 +296,8 @@ fun PhoneLiveScreen(repo: TvRepo, live: LivePlayback, onFullscreen: () -> Unit) 
             LaunchedEffect(selected?.id) { runCatching { chipState.scrollToItem(0) } }
             val list = channels
             if (!list.isNullOrEmpty()) Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 2.dp)) {
-                Text("${list.size} canales", style = PType.Tiny, color = Jx.Faint, modifier = Modifier.width(62.dp), maxLines = 1)
-                Text("Ahora", style = PType.Tiny, color = Jx.Faint, modifier = Modifier.weight(1.4f).padding(start = 4.dp))
-                Text("Después", style = PType.Tiny, color = Jx.Faint, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                Text("${list.size} canales", style = PType.Tiny, color = Jx.Faint, maxLines = 1, modifier = Modifier.weight(1f))
+                Text("toca lo que sigue para que te avise", style = PType.Tiny, color = Jx.Faint, maxLines = 1)
             }
             when {
                 cats == null || list == null -> CenterText("Cargando…")
@@ -358,32 +357,43 @@ private fun ChannelRow(c: Channel, repo: TvRepo, playing: Boolean, favorite: Boo
             }
             Text("${c.num}" + (if (c.archiveDays > 0) " ⏪" else ""), style = PType.Tiny, color = if (playing) Jx.Accent else Jx.Muted, maxLines = 1)
         }
-        // Ahora: programa, avance y cuánto falta (el que estás viendo, en celeste con "● viendo")
-        Column(Modifier.weight(1.4f).fillMaxHeight().clip(RoundedCornerShape(10.dp))
+        // Una tarjeta con su tiempo: lo que va, cuánto falta, una barra donde cada programa
+        // ocupa lo que dura (así se ve al instante lo que termina pronto) y lo que sigue
+        Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(10.dp))
             .background(if (playing) Color(0x2922C3EE) else Color(0x14FFFFFF))
             .then(if (playing) Modifier.border(1.dp, Color(0x7322C3EE), RoundedCornerShape(10.dp)) else Modifier)
-            .padding(horizontal = 9.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            if (playing) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Box(Modifier.size(7.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Jx.Live))
-                Text("viendo", style = PType.Tiny, color = Jx.Accent)
-            }
-            Text(now?.label ?: c.name, style = PType.Small, color = Jx.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (now != null) {
-                Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x24FFFFFF))) {
-                    Box(Modifier.fillMaxHeight().fillMaxWidth(now.progress()).background(if (playing) Jx.Accent else Jx.Muted))
+            .padding(start = 10.dp, end = 10.dp, top = 7.dp, bottom = 3.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (playing) Box(Modifier.size(7.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Jx.Live))
+                Text(now?.label ?: c.name, style = PType.Small, color = Jx.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f))
+                if (now != null) {
+                    val leftMin = ((now.end - System.currentTimeMillis()) / 60_000L).coerceAtLeast(0)
+                    Text(leftText(now.end).removePrefix("quedan "), style = PType.Tiny, maxLines = 1,
+                        color = when { leftMin <= 10 -> Jx.Gold; playing -> Jx.Accent; else -> Jx.Muted })
                 }
-                Text(leftText(now.end), style = PType.Tiny, color = if (playing) Jx.Accent else Jx.Muted, maxLines = 1)
-            } else Text(if (epg == null) "Cargando guía…" else "Sin guía", style = PType.Tiny, color = Jx.Faint)
-        }
-        // Después: tocar pone o quita el aviso 🔔
-        Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(10.dp)).background(Color(0x09FFFFFF))
-            .then(if (next != null) Modifier.clickable { com.jox3.iptvexo.tv.data.Reminders.toggleWithToast(ctx, repo.api.account, c, next) } else Modifier)
-            .padding(horizontal = 9.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            if (next != null) {
-                val rem = com.jox3.iptvexo.tv.data.Reminders.has(ctx, repo.api.account, c, next)
-                Text((if (rem) "🔔 " else "") + clock(next.start), style = PType.Tiny, color = if (rem) Jx.Gold else Jx.Muted, maxLines = 1)
-                Text(next.label, style = PType.Small, color = Jx.TextSoft, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
+            if (now != null) {
+                val nowDur = (now.end - now.start).coerceAtLeast(60_000L).toFloat()
+                val nextDur = next?.let { (it.end - it.start).coerceAtLeast(60_000L).toFloat() }
+                Row(Modifier.fillMaxWidth().height(6.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Box(Modifier.weight(nowDur).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(Color(0x3322C3EE))) {
+                        Box(Modifier.fillMaxHeight().fillMaxWidth(now.progress()).background(if (playing) Jx.Accent else Color(0xFF7FD9F0)))
+                    }
+                    if (nextDur != null) Box(Modifier.weight(nextDur).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(Color(0x24FFFFFF)))
+                }
+                // Lo que sigue: tocarlo pone o quita el aviso 🔔
+                if (next != null) {
+                    val rem = com.jox3.iptvexo.tv.data.Reminders.has(ctx, repo.api.account, c, next)
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
+                        .clickable { com.jox3.iptvexo.tv.data.Reminders.toggleWithToast(ctx, repo.api.account, c, next) }
+                        .padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text((if (rem) "🔔 " else "") + clock(next.start), style = PType.Tiny, color = if (rem) Jx.Gold else Jx.Muted, maxLines = 1)
+                        Text(next.label, style = PType.Tiny, color = Jx.TextSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                } else Spacer(Modifier.height(4.dp))
+            } else Text(if (epg == null) "Cargando guía…" else "Sin guía", style = PType.Tiny, color = Jx.Faint,
+                modifier = Modifier.padding(bottom = 4.dp))
         }
     }
 }
