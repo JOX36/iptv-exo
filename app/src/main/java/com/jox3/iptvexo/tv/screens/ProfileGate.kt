@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -186,10 +187,13 @@ private fun ProfileZoom(p: Profile, from: androidx.compose.ui.geometry.Rect?, sc
             .offset { androidx.compose.ui.unit.IntOffset((cx - side / 2).toInt(), (cy - side / 2).toInt()) }
             .size(sideDp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(CircleShape).background(Color(Profiles.tone(p.color))),
+            .clip(CircleShape).background(Profiles.brush(p.color)),
         contentAlignment = Alignment.Center,
     ) {
-        BasicText(p.emoji, modifier = Modifier.graphicsLayer { alpha = (1f - t * 2.2f).coerceIn(0f, 1f) },
+        val img = Profiles.photoBitmap(p.photo)
+        if (img != null) androidx.compose.foundation.Image(img, null, Modifier.fillMaxSize().graphicsLayer { alpha = (1f - t * 2.2f).coerceIn(0f, 1f) },
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        else BasicText(p.emoji, modifier = Modifier.graphicsLayer { alpha = (1f - t * 2.2f).coerceIn(0f, 1f) },
             style = TextStyle(fontSize = (sideDp.value * 0.46f).sp, textAlign = TextAlign.Center))
     }
 }
@@ -204,7 +208,7 @@ private fun ProfileReveal() {
         a.animateTo(0f, androidx.compose.animation.core.tween(520, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
         ProfileEnter.reveal.value = null
     }
-    Box(Modifier.fillMaxSize().graphicsLayer { alpha = a.value }.background(Color(Profiles.tone(p.color))), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = a.value }.background(Profiles.brush(p.color)), contentAlignment = Alignment.Center) {
         BasicText(p.emoji, modifier = Modifier.graphicsLayer { val k = 1f + (1f - a.value) * 0.6f; scaleX = k; scaleY = k; alpha = a.value },
             style = TextStyle(fontSize = 64.sp, textAlign = TextAlign.Center))
     }
@@ -273,7 +277,7 @@ private fun ProfileTile(tv: Boolean, p: Profile, size: Dp, manage: Boolean, modi
                         onBounds: (androidx.compose.ui.geometry.Rect) -> Unit = {}, onClick: () -> Unit) {
     Press(tv, onClick, modifier, scale = 1.08f) { f ->
         Column(Modifier.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Avatar(p.emoji, p.color, size, ring = f, lock = p.hasPin, edit = manage,
+            Avatar(p.emoji, p.color, size, ring = f, lock = p.hasPin, edit = manage, photo = p.photo,
                 modifier = Modifier.onGloballyPositioned { onBounds(it.boundsInWindow()) })
             Spacer(Modifier.height(10.dp))
             Box(Modifier.widthIn(max = size + 8.dp)) {
@@ -299,17 +303,20 @@ private fun AddTile(tv: Boolean, size: Dp, onClick: () -> Unit) {
 
 @Composable
 private fun Avatar(emoji: String, color: Long, size: Dp, ring: Boolean = false, lock: Boolean = false, edit: Boolean = false,
-                   modifier: Modifier = Modifier) {
+                   modifier: Modifier = Modifier, photo: String = "") {
     // Redondo, con color profundo y aro cian al elegirlo (estilo de las apps de streaming)
     Box(modifier.size(size)) {
         Box(
             Modifier.fillMaxSize()
                 .then(if (ring) Modifier.border(3.dp, Jx.Accent, CircleShape) else Modifier)
                 .padding(if (ring) 5.dp else 0.dp)
-                .clip(CircleShape).background(Color(Profiles.tone(color))),
+                .clip(CircleShape).background(Profiles.brush(color)),
             contentAlignment = Alignment.Center,
         ) {
-            BasicText(emoji, style = TextStyle(fontSize = (size.value * 0.46f).sp, textAlign = TextAlign.Center))
+            val img = Profiles.photoBitmap(photo)
+            if (img != null) androidx.compose.foundation.Image(img, null, Modifier.fillMaxSize(),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+            else BasicText(emoji, style = TextStyle(fontSize = (size.value * 0.46f).sp, textAlign = TextAlign.Center))
             if (edit) Box(Modifier.fillMaxSize().background(Color(0x88070A0F)), contentAlignment = Alignment.Center) {
                 BasicText("✏️", style = TextStyle(fontSize = (size.value * 0.26f).sp))
             }
@@ -329,6 +336,18 @@ private fun EditScreen(store: ProfileStore, tv: Boolean, profile: Profile?, onDo
     var name by remember { mutableStateOf(profile?.name.orEmpty()) }
     var emoji by remember { mutableStateOf(profile?.emoji ?: Profiles.EMOJIS.shuffled().first()) }
     var color by remember { mutableStateOf(profile?.color ?: Profiles.COLORS.shuffled().first()) }
+    var photo by remember { mutableStateOf(profile?.photo.orEmpty()) }
+    var photoError by remember { mutableStateOf("") }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    // Galería del celular (selector de fotos del sistema: no pide permisos)
+    val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch {
+            val enc = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Profiles.encodePhoto(ctx, uri) }
+            if (enc != null) { photo = enc; photoError = "" } else photoError = "No se pudo usar esa foto"
+        }
+    }
     var newPin by remember { mutableStateOf<String?>(null) }
     var removePin by remember { mutableStateOf(false) }
     var pinStep by remember { mutableStateOf(0) }       // 0 nada · 1 escribir · 2 repetir
@@ -354,12 +373,12 @@ private fun EditScreen(store: ProfileStore, tv: Boolean, profile: Profile?, onDo
     LaunchedEffect(Unit) { if (tv) { delay(120); runCatching { first.requestFocus() } } }
 
     fun save() {
-        if (profile == null) store.add(name, emoji, color, newPin)
+        if (profile == null) store.add(name, emoji, color, newPin, photo)
         else store.update(profile, name, emoji, color, when {
             newPin != null -> store.hashPin(profile.id, newPin!!)
             removePin -> ""
             else -> profile.pinHash
-        })
+        }, photo)
         onDone()
     }
 
@@ -370,6 +389,15 @@ private fun EditScreen(store: ProfileStore, tv: Boolean, profile: Profile?, onDo
             else PhoneField("Nombre", name, { name = it.take(20) }, placeholder = "Ej.: María")
 
             Txt("Avatar", 13, Jx.TextSoft)
+            if (!tv) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Btn(tv, if (photo.isEmpty()) "📷 Usar una foto" else "📷 Cambiar foto") {
+                    pickPhoto.launch(androidx.activity.result.PickVisualMediaRequest(
+                        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+                if (photo.isNotEmpty()) Btn(tv, "Quitar foto") { photo = "" }
+            }
+            if (photoError.isNotEmpty()) Txt(photoError, 13, Jx.Live)
+            if (photo.isNotEmpty()) Txt("Con foto, el emoji no se muestra. Toca un emoji para volver a él.", 12, Jx.Faint)
             // Temas de avatares: se abre en el del avatar actual
             var theme by remember { mutableStateOf(Profiles.AVATARS.indexOfFirst { emoji in it.second }.coerceAtLeast(0)) }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -389,11 +417,11 @@ private fun EditScreen(store: ProfileStore, tv: Boolean, profile: Profile?, onDo
                 Profiles.AVATARS[theme].second.chunked(perRow).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         row.forEach { e ->
-                            Press(tv, { emoji = e }, shape = CircleShape) { f ->
+                            Press(tv, { emoji = e; photo = "" }, shape = CircleShape) { f ->
                                 Box(
                                     Modifier.size(if (tv) 42.dp else 44.dp).clip(CircleShape)
-                                        .background(if (e == emoji) Color(Profiles.tone(color)) else Jx.Surface)
-                                        .then(if (f || e == emoji) Modifier.border(2.dp, if (f) Jx.Accent else Jx.Text, CircleShape) else Modifier),
+                                        .background(if (e == emoji && photo.isEmpty()) Profiles.brush(color) else androidx.compose.ui.graphics.SolidColor(Jx.Surface))
+                                        .then(if (f || (e == emoji && photo.isEmpty())) Modifier.border(2.dp, if (f) Jx.Accent else Jx.Text, CircleShape) else Modifier),
                                     contentAlignment = Alignment.Center,
                                 ) { BasicText(e, style = TextStyle(fontSize = if (tv) 21.sp else 22.sp)) }
                             }
@@ -403,14 +431,18 @@ private fun EditScreen(store: ProfileStore, tv: Boolean, profile: Profile?, onDo
             }
 
             Txt("Color del fondo", 13, Jx.TextSoft)
-            Row(horizontalArrangement = Arrangement.spacedBy(if (tv) 10.dp else 5.dp)) {
-                Profiles.COLORS.forEach { c ->
-                    Press(tv, { color = c }, shape = CircleShape) { f ->
-                        Box(
-                            Modifier.size(if (tv) 34.dp else 28.dp)
-                                .then(if (Profiles.tone(color) == c || f) Modifier.border(3.dp, if (f) Jx.Accent else Jx.Text, CircleShape) else Modifier)
-                                .padding(4.dp).background(Color(c), CircleShape)
-                        )
+            listOf("Profundos" to Profiles.COLORS, "Neón" to Profiles.NEON, "Mezclas" to Profiles.MIXES).forEach { (label, set) ->
+                Txt(label, 12, Jx.Faint)
+                Row(horizontalArrangement = Arrangement.spacedBy(if (tv) 10.dp else 5.dp)) {
+                    set.forEach { c ->
+                        val sel = if (Profiles.isMix(c)) color == c else Profiles.tone(color) == c && !Profiles.isMix(color)
+                        Press(tv, { color = c }, shape = CircleShape) { f ->
+                            Box(
+                                Modifier.size(if (tv) 34.dp else 28.dp)
+                                    .then(if (sel || f) Modifier.border(3.dp, if (f) Jx.Accent else Jx.Text, CircleShape) else Modifier)
+                                    .padding(4.dp).clip(CircleShape).background(Profiles.brush(c))
+                            )
+                        }
                     }
                 }
             }
@@ -456,7 +488,7 @@ private fun EditScreen(store: ProfileStore, tv: Boolean, profile: Profile?, onDo
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(48.dp),
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Avatar(emoji, color, 150.dp, lock = hasPin)
+                Avatar(emoji, color, 150.dp, lock = hasPin, photo = photo)
                 Spacer(Modifier.height(12.dp))
                 Txt(name.ifBlank { "Nuevo perfil" }, 18, Jx.Text, bold = true, maxLines = 1)
             }
@@ -468,12 +500,12 @@ private fun EditScreen(store: ProfileStore, tv: Boolean, profile: Profile?, onDo
         }
     } else {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 28.dp),
+            Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Txt(if (profile == null) "Agregar perfil" else "Editar perfil", 26, Jx.Text, display = true)
             Spacer(Modifier.height(18.dp))
-            Avatar(emoji, color, 112.dp, lock = hasPin)
+            Avatar(emoji, color, 112.dp, lock = hasPin, photo = photo)
             Spacer(Modifier.height(20.dp))
             Box(Modifier.fillMaxWidth()) { form() }
         }
@@ -991,4 +1023,15 @@ private fun Txt(
             textAlign = if (center) TextAlign.Center else TextAlign.Start,
         ),
     )
+}
+
+
+/** Avatar pequeño del perfil (menú de la TV y barra del celular): foto, o emoji sobre su color. */
+@Composable
+fun ProfileBadge(p: Profile, size: Dp, modifier: Modifier = Modifier) {
+    Box(modifier.size(size).clip(CircleShape).background(Profiles.brush(p.color)), contentAlignment = Alignment.Center) {
+        val img = Profiles.photoBitmap(p.photo)
+        if (img != null) androidx.compose.foundation.Image(img, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        else BasicText(p.emoji, style = TextStyle(fontSize = (size.value * 0.5f).sp, textAlign = TextAlign.Center))
+    }
 }

@@ -1,5 +1,6 @@
 package com.jox3.iptvexo.tv.data
 
+import androidx.compose.ui.graphics.asImageBitmap
 import android.content.Context
 import androidx.compose.runtime.mutableStateListOf
 import org.json.JSONObject
@@ -22,6 +23,8 @@ data class Profile(
     val vaultId: String = "",
     /** Cuántos servidores tiene guardados (para avisar en otros equipos). */
     val vaultCount: Int = 0,
+    /** Foto propia (JPEG pequeño en base64, "" = usa el emoji). Viaja con el perfil a otros equipos. */
+    val photo: String = "",
 ) {
     val hasPin get() = pinHash.isNotEmpty()
     val isMain get() = id == Profiles.MAIN
@@ -46,6 +49,81 @@ object Profiles {
 
     /** Color con el que se pinta un avatar. */
     fun tone(color: Long): Long = LEGACY.indexOf(color).takeIf { it >= 0 }?.let { COLORS[it] } ?: color
+
+    /** Neón: colores vivos y llamativos. */
+    val NEON = listOf(
+        0xFFFF2D95L, 0xFFFF3131L, 0xFFFF6B00L, 0xFFFFE600L, 0xFF39FF14L,
+        0xFF00FFA3L, 0xFF00F0FFL, 0xFF2979FFL, 0xFFB026FFL, 0xFFFF00E5L,
+    )
+
+    /**
+     * Mezclas (degradados de dos colores). Se guardan en el mismo número del color:
+     * los 32 bits altos son el primer color y los bajos el segundo. Un color normal tiene
+     * los altos en cero, así que los perfiles de antes siguen igual (y una versión vieja
+     * de la app que no conozca las mezclas simplemente muestra el segundo color).
+     */
+    fun mix(a: Long, b: Long): Long = ((a and 0xFFFFFFFFL) shl 32) or (b and 0xFFFFFFFFL)
+    fun isMix(c: Long) = (c ushr 32) != 0L
+    val MIXES = listOf(
+        mix(0xFFFF512FL, 0xFFDD2476L),   // atardecer
+        mix(0xFFF12711L, 0xFFF5AF19L),   // fuego
+        mix(0xFFFC466BL, 0xFF3F5EFBL),   // miami
+        mix(0xFF00C6FFL, 0xFF0072FFL),   // océano
+        mix(0xFF00F5A0L, 0xFF00D9F5L),   // menta
+        mix(0xFF7F00FFL, 0xFFE100FFL),   // galaxia
+        mix(0xFFFF00CCL, 0xFF333399L),   // neón noche
+        mix(0xFF11998EL, 0xFF38EF7DL),   // selva
+        mix(0xFFFDC830L, 0xFFF37335L),   // mango
+        mix(0xFF141E30L, 0xFF243B55L),   // medianoche
+    )
+
+    /** Pintura del fondo del avatar: un color o una mezcla. */
+    fun brush(color: Long): androidx.compose.ui.graphics.Brush =
+        if (isMix(color)) androidx.compose.ui.graphics.Brush.linearGradient(listOf(
+            androidx.compose.ui.graphics.Color((color ushr 32).toInt()),
+            androidx.compose.ui.graphics.Color((color and 0xFFFFFFFFL).toInt())))
+        else androidx.compose.ui.graphics.SolidColor(androidx.compose.ui.graphics.Color(tone(color).toInt()))
+
+    /** Foto del perfil lista para pintar (se decodifica una vez). */
+    private val photoCache = android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(8)
+    fun photoBitmap(b64: String): androidx.compose.ui.graphics.ImageBitmap? {
+        if (b64.isBlank()) return null
+        photoCache.get(b64)?.let { return it }
+        return runCatching {
+            val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }.getOrNull()?.asImageBitmap()?.also { photoCache.put(b64, it) }
+    }
+
+    /**
+     * Foto elegida → cuadrada (centro), 192×192, JPEG liviano en base64 (~10 KB) para que
+     * viaje con el perfil.
+     */
+    fun encodePhoto(ctx: android.content.Context, uri: android.net.Uri): String? = runCatching {
+        val src: android.graphics.Bitmap = if (android.os.Build.VERSION.SDK_INT >= 28) {
+            android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(ctx.contentResolver, uri)) { d, info, _ ->
+                val s = info.size; val k = maxOf(1, minOf(s.width, s.height) / 384)
+                d.setTargetSize(s.width / k, s.height / k)
+                d.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+        } else {
+            val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            ctx.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, o) }
+            o.inSampleSize = maxOf(1, minOf(o.outWidth, o.outHeight) / 384); o.inJustDecodeBounds = false
+            ctx.contentResolver.openInputStream(uri)!!.use { android.graphics.BitmapFactory.decodeStream(it, null, o)!! }
+        }
+        val side = minOf(src.width, src.height)
+        val sq = android.graphics.Bitmap.createBitmap(src, (src.width - side) / 2, (src.height - side) / 2, side, side)
+        val small = android.graphics.Bitmap.createScaledBitmap(sq, 192, 192, true)
+        var q = 80
+        var out: ByteArray
+        do {
+            val bos = java.io.ByteArrayOutputStream()
+            small.compress(android.graphics.Bitmap.CompressFormat.JPEG, q, bos)
+            out = bos.toByteArray(); q -= 10
+        } while (out.size > 10_500 && q >= 40)
+        android.util.Base64.encodeToString(out, android.util.Base64.NO_WRAP)
+    }.getOrNull()
 
     /** Avatares por tema (emojis simples, que se ven bien hasta en TV Box viejos). */
     val AVATARS: List<Pair<String, List<String>>> = listOf(
@@ -140,18 +218,18 @@ class ProfileStore(context: Context, val account: Account) {
     fun byId(id: String) = all[id]?.takeIf { !it.deleted }
     val canAdd get() = list.size < Profiles.MAX
 
-    fun add(name: String, emoji: String, color: Long, pin: String?): Profile {
+    fun add(name: String, emoji: String, color: Long, pin: String?, photo: String = ""): Profile {
         val now = System.currentTimeMillis()
         val id = "p" + java.lang.Long.toHexString(now) + (100..999).random()
         val p = Profile(id, name.trim().ifBlank { "Perfil" }, emoji, color,
-            pinHash = pin?.let { hashPin(id, it) }.orEmpty(), created = now, ts = now)
+            pinHash = pin?.let { hashPin(id, it) }.orEmpty(), created = now, ts = now, photo = photo)
         put(p, dirty = true); refresh()
         return p
     }
 
-    fun update(p: Profile, name: String, emoji: String, color: Long, pinHash: String) {
+    fun update(p: Profile, name: String, emoji: String, color: Long, pinHash: String, photo: String = p.photo) {
         val cur = all[p.id] ?: p
-        put(cur.copy(name = name.trim().ifBlank { cur.name }, emoji = emoji, color = color, pinHash = pinHash,
+        put(cur.copy(name = name.trim().ifBlank { cur.name }, emoji = emoji, color = color, pinHash = pinHash, photo = photo,
             ts = System.currentTimeMillis()), dirty = true)
         refresh()
     }
@@ -265,12 +343,14 @@ class ProfileStore(context: Context, val account: Account) {
     private fun toJson(p: Profile) = JSONObject().put("id", p.id).put("name", p.name).put("emoji", p.emoji)
         .put("color", p.color).put("pin", p.pinHash).put("created", p.created).put("ts", p.ts).put("deleted", p.deleted)
         .put("vault", p.vaultId).put("vaultN", p.vaultCount)
+        .apply { if (p.photo.isNotEmpty()) put("photo", p.photo) }
 
     private fun fromJson(o: JSONObject) = Profile(
         id = o.optString("id"), name = o.optString("name").take(20), emoji = o.optString("emoji").ifBlank { "😎" }.take(8),
         color = o.optLong("color", Profiles.COLORS[4]), pinHash = o.optString("pin"),
         created = o.optLong("created"), ts = o.optLong("ts"), deleted = o.optBoolean("deleted"),
         vaultId = o.optString("vault").filter { it in "0123456789abcdef" }.take(64), vaultCount = o.optInt("vaultN"),
+        photo = o.optString("photo").takeIf { it.length <= 15_000 && it.all { c -> c.isLetterOrDigit() || c == '+' || c == '/' || c == '=' } }.orEmpty(),
     )
 
     companion object {
