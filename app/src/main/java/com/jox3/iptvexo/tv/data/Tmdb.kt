@@ -362,9 +362,19 @@ object Tmdb {
     private fun yearOf(name: String): String = Regex("\\b(19[2-9]\\d|20[0-4]\\d)\\b").findAll(name).lastOrNull()?.value.orEmpty()
 
     // ── Tráiler de fondo (ajuste) ──
-    fun backgroundTrailers(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("bg_trailer", true)
+    /**
+     * Tráiler de fondo. En equipos con poca memoria (menos de 3 GB, como muchos TV Box) viene
+     * apagado: el reproductor de YouTube se lleva cientos de MB y Android terminaba cerrando la
+     * app. Se puede encender en Ajustes.
+     */
+    fun backgroundTrailers(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("bg_trailer2", !lowRam(ctx))
+
+    private fun lowRam(ctx: Context): Boolean = runCatching {
+        val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        am.isLowRamDevice || android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.totalMem < 3L * 1024 * 1024 * 1024
+    }.getOrDefault(false)
     fun setBackgroundTrailers(ctx: Context, on: Boolean) =
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("bg_trailer", on).apply()
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("bg_trailer2", on).apply()
 
     /** En el celular, de fondo solo con WiFi (no gasta datos). En la TV siempre. */
     fun onUnmeteredNetwork(ctx: Context): Boolean = runCatching {

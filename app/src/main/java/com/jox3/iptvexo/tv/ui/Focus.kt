@@ -48,13 +48,29 @@ fun Modifier.focusMemoryGroup(mem: FocusMemory): Modifier = this
 @Composable
 fun Modifier.focusMemoryItem(mem: FocusMemory, key: Any): Modifier {
     val isTarget by remember(mem, key) { derivedStateOf { mem.key == key } }
-    DisposableEffect(isTarget) {
-        if (isTarget) mem.attached++
-        onDispose { if (isTarget) mem.attached-- }
-    }
     return this
-        .then(if (isTarget) Modifier.focusRequester(mem.req) else Modifier)
+        .then(if (isTarget) Modifier.focusRequester(mem.req).then(AttachCount { mem.attached += it }) else Modifier)
         .onFocusChanged { if (it.hasFocus) mem.key = key }
+}
+
+/**
+ * Cuenta si el elemento está de verdad colgado en la pantalla. Antes se contaba al
+ * componerse (DisposableEffect), pero las listas guardan filas que salieron de la vista
+ * "dormidas": seguían contando aunque su foco ya no existía, y al moverse con las flechas
+ * la app fallaba ("FocusRequester is not initialized") y se perdía la tecla.
+ * Este nodo se engancha y se suelta junto con el focusRequester de al lado.
+ */
+private class AttachCountNode(var onChange: (Int) -> Unit) : androidx.compose.ui.Modifier.Node() {
+    override fun onAttach() = onChange(1)
+    override fun onDetach() = onChange(-1)
+}
+
+private class AttachCount(val onChange: (Int) -> Unit) : androidx.compose.ui.node.ModifierNodeElement<AttachCountNode>() {
+    override fun create() = AttachCountNode(onChange)
+    override fun update(node: AttachCountNode) { node.onChange = onChange }
+    // Siempre "igual": así no se suelta y engancha (y cuenta doble) al recomponer
+    override fun equals(other: Any?) = other is AttachCount
+    override fun hashCode() = 1
 }
 
 /**
@@ -76,13 +92,8 @@ fun rememberSafeFocusTarget(): SafeFocusTarget = remember { SafeFocusTarget() }
 
 /** Marca el elemento destino (solo uno a la vez). */
 @Composable
-fun Modifier.safeFocusTarget(t: SafeFocusTarget): Modifier {
-    DisposableEffect(t) {
-        t.attached++
-        onDispose { t.attached-- }
-    }
-    return this.focusRequester(t.req)
-}
+fun Modifier.safeFocusTarget(t: SafeFocusTarget): Modifier =
+    this.focusRequester(t.req).then(AttachCount { t.attached += it })
 
 /**
  * Recuerda el último botón o tarjeta que tuvo el foco (todos los de la app pasan por
