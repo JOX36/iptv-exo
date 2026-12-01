@@ -108,7 +108,7 @@ private fun CatalogScreen(repo: TvRepo, section: Section, title: String, load: s
     if (catList.isEmpty()) { StatusBox("Esta cuenta no tiene $title"); return }
 
     Row(Modifier.fillMaxSize()) {
-        Column(Modifier.width(210.dp).fillMaxHeight().background(Jx.Rail).padding(top = 27.dp)) {
+        Column(Modifier.width(240.dp).fillMaxHeight().background(Jx.Rail).padding(top = 27.dp)) {
             Text(title.uppercase(), style = Type.Eyebrow, color = Jx.Muted, modifier = Modifier.padding(start = 20.dp, bottom = 10.dp))
             LazyColumn(
                 Modifier.fillMaxSize().focusMemoryGroup(catMem),

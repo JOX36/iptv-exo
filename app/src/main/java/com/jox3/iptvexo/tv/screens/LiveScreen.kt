@@ -201,7 +201,7 @@ fun LiveScreen(repo: TvRepo, @Suppress("UNUSED_PARAMETER") host: TvHost) {
 
     Row(Modifier.fillMaxSize()) {
         // ── Categorías ──
-        if (!compact) Column(Modifier.width(210.dp).fillMaxHeight().background(Jx.Rail).padding(top = 27.dp)) {
+        if (!compact) Column(Modifier.width(240.dp).fillMaxHeight().background(Jx.Rail).padding(top = 27.dp)) {
             FocusSurface(
                 onClick = {
                     guideMode = !guideMode

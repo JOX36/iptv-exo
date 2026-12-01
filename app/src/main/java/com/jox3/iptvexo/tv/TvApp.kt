@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -548,8 +549,8 @@ private fun MainShell(
     }
 }
 
-private val RailCollapsed = 64.dp
-private val RailExpanded = 220.dp
+private val RailCollapsed = 68.dp
+private val RailExpanded = 250.dp
 
 private data class RailItem(val route: Route, @DrawableRes val icon: Int, val label: String)
 
@@ -626,13 +627,13 @@ private fun RailButton(
 ) {
     FocusSurface(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth().height(40.dp),
+        modifier = modifier.fillMaxWidth().height(46.dp),
         shape = RoundedCornerShape(12.dp),
         focusedScale = 1f,
         container = if (selected) Jx.SurfaceHi else Color.Transparent,
-        focusedContainer = Jx.Text,
+        focusedContainer = Jx.Accent,
         content = if (selected) Jx.Accent else Jx.Muted,
-        focusedContent = Jx.Bg,
+        focusedContent = Jx.OnAccent,
         ring = false,
     ) {
         Row(
@@ -640,8 +641,8 @@ private fun RailButton(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            JxIcon(icon, 20.dp, description = label)
-            if (expanded) Text(label, style = Type.Label.copy(fontWeight = com.jox3.iptvexo.tv.ui.focusWeight()), maxLines = 1)
+            JxIcon(icon, 24.dp, description = label)
+            if (expanded) Text(label, style = Type.Label.copy(fontSize = 16.sp, fontWeight = com.jox3.iptvexo.tv.ui.focusWeight()), maxLines = 1)
         }
     }
 }
@@ -657,9 +658,9 @@ private fun ServerRailButton(accounts: List<Account>, account: Account, expanded
         shape = RoundedCornerShape(12.dp),
         focusedScale = 1f,
         container = Color.Transparent,
-        focusedContainer = Jx.Text,
+        focusedContainer = Jx.Accent,
         content = Jx.TextSoft,
-        focusedContent = Jx.Bg,
+        focusedContent = Jx.OnAccent,
         ring = false,
     ) {
         Row(Modifier.fillMaxSize().padding(start = 9.dp), verticalAlignment = Alignment.CenterVertically,
@@ -672,7 +673,7 @@ private fun ServerRailButton(accounts: List<Account>, account: Account, expanded
                     .background(statusColor(st), CircleShape))
             }
             if (expanded) Column {
-                Text(ServerHub.name(accounts, account), style = Type.Label.copy(fontWeight = com.jox3.iptvexo.tv.ui.focusWeight()), maxLines = 1)
+                Text(ServerHub.name(accounts, account), style = Type.Label.copy(fontSize = 15.sp, fontWeight = com.jox3.iptvexo.tv.ui.focusWeight()), maxLines = 1)
                 Text(if (accounts.size > 1) "Cambiar servidor" else "Servidores", style = Type.Small, maxLines = 1)
             }
         }
@@ -688,9 +689,9 @@ private fun ProfileRailButton(p: com.jox3.iptvexo.tv.data.Profile, expanded: Boo
         shape = RoundedCornerShape(12.dp),
         focusedScale = 1f,
         container = Color.Transparent,
-        focusedContainer = Jx.Text,
+        focusedContainer = Jx.Accent,
         content = Jx.TextSoft,
-        focusedContent = Jx.Bg,
+        focusedContent = Jx.OnAccent,
         ring = false,
     ) {
         Row(Modifier.fillMaxSize().padding(start = 9.dp), verticalAlignment = Alignment.CenterVertically,
@@ -700,7 +701,7 @@ private fun ProfileRailButton(p: com.jox3.iptvexo.tv.data.Profile, expanded: Boo
                     style = androidx.compose.ui.text.TextStyle(fontSize = androidx.compose.ui.unit.TextUnit(15f, androidx.compose.ui.unit.TextUnitType.Sp)))
             }
             if (expanded) Column {
-                Text(p.name, style = Type.Label.copy(fontWeight = com.jox3.iptvexo.tv.ui.focusWeight()), maxLines = 1)
+                Text(p.name, style = Type.Label.copy(fontSize = 15.sp, fontWeight = com.jox3.iptvexo.tv.ui.focusWeight()), maxLines = 1)
                 Text("Cambiar perfil", style = Type.Small, maxLines = 1)
             }
         }
