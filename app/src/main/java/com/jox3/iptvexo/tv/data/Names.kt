@@ -178,6 +178,68 @@ object Names {
         return "$e $name"
     }
 
+    /**
+     * Nombre de categoría para la lista de la TV: sin el prefijo de la sección y sin gritar
+     * ("SERIES-ACCION" en Series → "Acción", "ULTIMOS TITULOS AGREGADOS" → "Últimos títulos
+     * agregados", "MANSION VIP" → "Mansión VIP"). El emoji del comienzo se conserva.
+     * Si el servidor ya escribe con minúsculas, se respeta tal cual.
+     */
+    fun categoryLabel(name: String, section: String = ""): String {
+        var t = name.trim()
+        var emoji = ""
+        if (startsWithEmoji(t)) {
+            val sp = t.indexOf(' ')
+            if (sp > 0) { emoji = t.substring(0, sp) + " "; t = t.substring(sp + 1).trim() }
+        }
+        // Prefijo de la sección ("SERIES-", "SERIES ", "PELÍCULAS |")
+        if (section.isNotBlank()) {
+            val pre = Regex("^" + Regex.escape(plain(section)) + "\\s*[-|:]?\\s*", RegexOption.IGNORE_CASE)
+            val rest = plain(t).replace(pre, "")
+            if (rest.length in 2 until plain(t).length) t = t.substring(t.length - rest.length).trim()
+        }
+        t = t.trim('-', ' ', '|')
+        if (t.any { it.isLowerCase() }) return emoji + t
+        val words = t.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val out = words.mapIndexed { i, w ->
+            val key = plain(w).lowercase(ES)
+            val fixed = ACCENTS[key] ?: w.lowercase(ES)
+            when {
+                // Siglas y códigos: VIP, HD, 4K, TV, USA, HBO
+                w.length <= 3 && key !in SMALL && key !in ACCENTS && w.none { it.isLowerCase() } && (w.length <= 2 || key !in WORDS3) -> w
+                w.any { it.isDigit() } -> w
+                i > 0 && key in SMALL -> fixed
+                else -> fixed.replaceFirstChar { it.titlecase(ES) }
+            }
+        }
+        // Solo la primera palabra con mayúscula, salvo siglas y nombres de marca conocidos
+        val sentence = out.mapIndexed { i, w ->
+            if (i == 0 || w.none { it.isLowerCase() } || plain(w).lowercase(ES) in BRANDS) w else w.lowercase(ES)
+        }
+        return emoji + sentence.joinToString(" ")
+    }
+
+    private val SMALL = setOf("de", "del", "la", "el", "los", "las", "y", "e", "en", "a", "con", "para", "por", "al", "o")
+    private val WORDS3 = setOf("cine", "mas", "son", "fin", "pop", "rap", "sol", "mar", "luz", "paz", "rey", "sur", "vod", "kid", "kids", "top", "new", "hot", "gay")
+    private val BRANDS = setOf("disney", "netflix", "marvel", "pixar", "dc", "hbo", "amazon", "prime", "apple", "paramount", "dreamworks",
+        "nickelodeon", "cartoon", "network", "discovery", "star", "wars", "warner", "universal", "sony", "fox", "anime", "dragon", "ball",
+        "colombia", "mexico", "méxico", "argentina", "españa", "espana", "chile", "peru", "perú", "venezuela", "ecuador", "latino", "latinos", "latam", "navidad")
+    private val ACCENTS = mapOf(
+        "accion" to "acción", "animacion" to "animación", "ficcion" to "ficción", "ultimos" to "últimos", "titulos" to "títulos",
+        "musica" to "música", "belica" to "bélica", "belicas" to "bélicas", "peliculas" to "películas", "pelicula" to "película",
+        "religion" to "religión", "mansion" to "mansión", "clasicos" to "clásicos", "clasicas" to "clásicas", "romanticas" to "románticas",
+        "romantica" to "romántica", "policiaca" to "policíaca", "policiacas" to "policíacas", "fantasia" to "fantasía", "comedia" to "comedia",
+        "documentales" to "documentales", "biografia" to "biografía", "biograficas" to "biográficas", "historicas" to "históricas",
+        "historia" to "historia", "estrenos" to "estrenos", "tecnologia" to "tecnología", "educacion" to "educación", "informacion" to "información",
+        "mexico" to "méxico", "espana" to "españa", "peru" to "perú", "panama" to "panamá", "cronicas" to "crónicas", "musicales" to "musicales",
+        "telenovelas" to "telenovelas", "aventura" to "aventura", "suspenso" to "suspenso", "terror" to "terror", "drama" to "drama",
+        "deportes" to "deportes", "noticias" to "noticias", "infantiles" to "infantiles", "variedad" to "variedad", "internacionales" to "internacionales",
+        "coreanas" to "coreanas", "crimen" to "crimen", "misterio" to "misterio", "documental" to "documental", "series" to "series",
+        "cine" to "cine", "agregados" to "agregados", "anadidos" to "añadidos", "ninos" to "niños", "dibujos" to "dibujos", "animados" to "animados",
+        "catolico" to "católico", "catolicos" to "católicos", "cristiano" to "cristiano", "cristianas" to "cristianas", "turcas" to "turcas",
+        "comedias" to "comedias", "accion" to "acción", "epico" to "épico", "epicas" to "épicas", "artes" to "artes", "marciales" to "marciales",
+        "sabado" to "sábado", "familia" to "familia", "familiares" to "familiares", "navidenas" to "navideñas", "navidad" to "navidad",
+    )
+
     private fun startsWithEmoji(s: String): Boolean {
         if (s.isEmpty()) return false
         val cp = s.codePointAt(0)

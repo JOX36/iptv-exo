@@ -91,7 +91,16 @@ private fun CatalogScreen(repo: TvRepo, section: Section, title: String, load: s
     val items by produceState<Result<List<GridItem>>?>(null, selectedId, reload) {
         val id = selectedId ?: return@produceState
         value = null
-        value = runCatching { load(id) }
+        // Si el servidor falla una vez (pasa seguido al moverse rápido), se reintenta solo
+        value = runCatching { load(id) }.recoverCatching { kotlinx.coroutines.delay(1_200); load(id) }
+    }
+    // Las categorías vecinas se van cargando por detrás: al bajar ya están listas (sin "Cargando…")
+    LaunchedEffect(selectedId, items?.isSuccess) {
+        if (items?.isSuccess != true) return@LaunchedEffect
+        val l = catList ?: return@LaunchedEffect
+        val i = l.indexOfFirst { it.id == selectedId }.takeIf { it >= 0 } ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(400)
+        for (n in listOf(i + 1, i + 2, i - 1, i + 3)) l.getOrNull(n)?.let { c -> runCatching { load(c.id) } }
     }
 
     if (cats == null) { StatusBox("Cargando $title…"); return }
@@ -110,17 +119,11 @@ private fun CatalogScreen(repo: TvRepo, section: Section, title: String, load: s
                     val isSel = c.id == selectedId
                     var focused by remember { mutableStateOf(false) }
                     LaunchedEffect(focused) { if (focused && !isSel) { delay(350); selectedId = c.id } }
-                    FocusSurface(
+                    com.jox3.iptvexo.tv.ui.CategoryItem(
+                        com.jox3.iptvexo.tv.data.Names.categoryLabel(c.name, title), isSel,
                         onClick = { selectedId = c.id; runCatching { gridReq.requestFocus() } },
-                        modifier = Modifier.fillMaxWidth().height(38.dp).focusMemoryItem(catMem, c.id)
-                            .onFocusChanged { focused = it.isFocused },
-                        focusedScale = 1f,
-                        container = if (isSel) Jx.SurfaceHi else Color.Transparent,
-                        content = if (isSel) Jx.Accent else Jx.TextSoft,
-                    ) {
-                        Text(c.name, style = Type.Label, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 12.dp))
-                    }
+                        modifier = Modifier.focusMemoryItem(catMem, c.id).onFocusChanged { focused = it.isFocused },
+                    )
                 }
             }
         }
@@ -137,7 +140,7 @@ private fun CatalogScreen(repo: TvRepo, section: Section, title: String, load: s
             androidx.activity.compose.BackHandler(enabled = keyboard) { keyboard = false; runCatching { searchReq.requestFocus() } }
             Row(Modifier.fillMaxWidth().padding(start = 28.dp, end = 40.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text(selected?.name.orEmpty(), style = Type.H1, color = Jx.Text, maxLines = 1,
+                Text(com.jox3.iptvexo.tv.data.Names.categoryLabel(selected?.name.orEmpty(), title), style = Type.H1, color = Jx.Text, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 if (all != null) Text(if (query.isBlank()) "${all.size} títulos" else "${list?.size ?: 0} de ${all.size}", style = Type.Label, color = Jx.Faint)
                 if (!all.isNullOrEmpty()) FocusSurface(
