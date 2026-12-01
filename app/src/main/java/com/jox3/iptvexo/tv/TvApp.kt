@@ -6,6 +6,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -573,6 +574,7 @@ private fun Rail(
 ) {
     var expanded by remember { mutableStateOf(false) }
     val width by animateDpAsState(if (expanded) RailExpanded else RailCollapsed, tween(180), label = "rail")
+    val scrim by androidx.compose.animation.core.animateFloatAsState(if (expanded) 1f else 0f, tween(180), label = "railScrim")
     // Destino al entrar a la barra: la sección actual (si en ese instante no está, la más cercana)
     val current0 = rememberSafeFocusTarget()
 
@@ -580,10 +582,14 @@ private fun Rail(
         modifier
             .fillMaxHeight()
             .width(width)
-            .background(
-                if (expanded) Brush.horizontalGradient(listOf(Jx.Rail, Jx.Rail, Color(0xEE0A0E14)))
-                else Brush.horizontalGradient(listOf(Jx.Rail, Jx.Rail))
-            )
+            // Desplegada tapa el contenido: fondo sólido y lo de atrás oscurecido, así no se leen
+            // los títulos de la pantalla mezclados con las opciones del menú
+            .drawBehind {
+                if (scrim > 0f) drawRect(Color.Black.copy(alpha = 0.62f * scrim),
+                    topLeft = androidx.compose.ui.geometry.Offset(size.width, 0f),
+                    size = androidx.compose.ui.geometry.Size(6000f, size.height))
+            }
+            .background(Jx.Rail)
             .onFocusChanged { expanded = it.hasFocus }
             .focusProperties { enter = { current0.orDefault() } }
             .focusGroup()
@@ -635,7 +641,7 @@ private fun RailButton(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             JxIcon(icon, 20.dp, description = label)
-            if (expanded) Text(label, style = Type.Label, maxLines = 1)
+            if (expanded) Text(label, style = Type.Label.copy(fontWeight = com.jox3.iptvexo.tv.ui.focusWeight()), maxLines = 1)
         }
     }
 }
@@ -666,7 +672,7 @@ private fun ServerRailButton(accounts: List<Account>, account: Account, expanded
                     .background(statusColor(st), CircleShape))
             }
             if (expanded) Column {
-                Text(ServerHub.name(accounts, account), style = Type.Label, maxLines = 1)
+                Text(ServerHub.name(accounts, account), style = Type.Label.copy(fontWeight = com.jox3.iptvexo.tv.ui.focusWeight()), maxLines = 1)
                 Text(if (accounts.size > 1) "Cambiar servidor" else "Servidores", style = Type.Small, maxLines = 1)
             }
         }
@@ -694,7 +700,7 @@ private fun ProfileRailButton(p: com.jox3.iptvexo.tv.data.Profile, expanded: Boo
                     style = androidx.compose.ui.text.TextStyle(fontSize = androidx.compose.ui.unit.TextUnit(15f, androidx.compose.ui.unit.TextUnitType.Sp)))
             }
             if (expanded) Column {
-                Text(p.name, style = Type.Label, maxLines = 1)
+                Text(p.name, style = Type.Label.copy(fontWeight = com.jox3.iptvexo.tv.ui.focusWeight()), maxLines = 1)
                 Text("Cambiar perfil", style = Type.Small, maxLines = 1)
             }
         }

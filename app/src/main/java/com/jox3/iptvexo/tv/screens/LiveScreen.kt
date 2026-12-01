@@ -165,9 +165,18 @@ fun LiveScreen(repo: TvRepo, @Suppress("UNUSED_PARAMETER") host: TvHost) {
             when (cat.id) {
                 FAV_ID -> lib.favorites.filter { it.kind == "live" }.mapIndexed { i, s -> Channel(s.id, s.name, com.jox3.iptvexo.tv.data.ChannelLogos.logoFor(s.image, s.name), s.categoryId, i + 1) }
                 RECENT_ID -> lib.recentChannels.mapIndexed { i, s -> Channel(s.id, s.name, com.jox3.iptvexo.tv.data.ChannelLogos.logoFor(s.image, s.name), s.categoryId, i + 1) }
-                else -> repo.channels(cat.id)
+                else -> runCatching { repo.channels(cat.id) }.getOrElse { kotlinx.coroutines.delay(1_200); repo.channels(cat.id) }
             }
         }
+    }
+    // Las categorías vecinas se van cargando por detrás: al bajar ya están listas
+    LaunchedEffect(selected?.id, channels?.isSuccess) {
+        if (channels?.isSuccess != true) return@LaunchedEffect
+        val l = allCats
+        val i = l.indexOfFirst { it.id == selected?.id }.takeIf { it >= 0 } ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(400)
+        for (n in listOf(i + 1, i + 2, i - 1, i + 3)) l.getOrNull(n)?.takeIf { it.id != FAV_ID && it.id != RECENT_ID }
+            ?.let { c -> runCatching { repo.channels(c.id) } }
     }
     val list = channels?.getOrNull()
 
@@ -220,17 +229,11 @@ fun LiveScreen(repo: TvRepo, @Suppress("UNUSED_PARAMETER") host: TvHost) {
                     var focused by remember { mutableStateOf(false) }
                     // Al detenerse sobre una categoría se carga sola (sin pulsar OK)
                     LaunchedEffect(focused) { if (focused && !isSel) { delay(350); selected = c } }
-                    FocusSurface(
+                    com.jox3.iptvexo.tv.ui.CategoryItem(
+                        com.jox3.iptvexo.tv.data.Names.categoryLabel(c.name), isSel,
                         onClick = { selected = c; pendingChannelFocus = true },
-                        modifier = Modifier.fillMaxWidth().height(38.dp).focusMemoryItem(catMem, c.id)
-                            .onFocusChanged { focused = it.isFocused },
-                        focusedScale = 1f,
-                        container = if (isSel) Jx.SurfaceHi else androidx.compose.ui.graphics.Color.Transparent,
-                        content = if (isSel) Jx.Accent else Jx.TextSoft,
-                    ) {
-                        Text(c.name, style = Type.Label, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 12.dp))
-                    }
+                        modifier = Modifier.focusMemoryItem(catMem, c.id).onFocusChanged { focused = it.isFocused },
+                    )
                 }
             }
         }
@@ -260,7 +263,7 @@ fun LiveScreen(repo: TvRepo, @Suppress("UNUSED_PARAMETER") host: TvHost) {
         Column(Modifier.width(if (compact) 380.dp else 340.dp).fillMaxHeight().padding(top = 27.dp, start = if (compact) 16.dp else 0.dp)
             .onFocusChanged { if (it.hasFocus) compact = true }
             .then(leftExpands)) {
-            Text(selected?.name.orEmpty(), style = Type.H1, color = Jx.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            Text(com.jox3.iptvexo.tv.data.Names.categoryLabel(selected?.name.orEmpty()), style = Type.H1, color = Jx.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = 20.dp, end = 16.dp, bottom = 10.dp))
             when {
                 channels == null -> StatusBox("Cargando…")

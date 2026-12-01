@@ -104,8 +104,45 @@ fun FocusSurface(
         scale = ClickableSurfaceDefaults.scale(focusedScale = focusedScale, pressedScale = focusedScale * 0.97f),
         border = ClickableSurfaceDefaults.border(),
     ) {
-        body()
+        androidx.compose.runtime.CompositionLocalProvider(LocalSurfaceFocused provides focused) { body() }
         if (ring && focused) Box(Modifier.matchParentSize().border(2.dp, Jx.Accent, shape))
+    }
+}
+
+/** Si la superficie que contiene al texto tiene el foco (para engrosar la letra y que se lea desde el sofá). */
+val LocalSurfaceFocused = androidx.compose.runtime.compositionLocalOf { false }
+
+/** Letra de un botón: más gruesa cuando tiene el foco (sobre fondo claro la fina se pierde en la TV). */
+@Composable
+fun focusWeight(): androidx.compose.ui.text.font.FontWeight =
+    if (LocalSurfaceFocused.current) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium
+
+/**
+ * Categoría de la lista lateral. Se distinguen dos cosas:
+ *  - la que está ABIERTA: texto cian y una barrita a la izquierda (sin relleno);
+ *  - la que tiene el CURSOR: fondo claro y letra oscura gruesa.
+ * Antes ambas tenían relleno y parecían dos marcadas a la vez.
+ */
+@Composable
+fun CategoryItem(
+    label: String, open: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier,
+) {
+    FocusSurface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth().height(38.dp),
+        focusedScale = 1f,
+        container = Color.Transparent,
+        focusedContainer = Jx.Text,
+        content = if (open) Jx.Accent else Jx.TextSoft,
+        focusedContent = Jx.Bg,
+        ring = false,
+    ) {
+        val f = LocalSurfaceFocused.current
+        if (open) Box(Modifier.align(Alignment.CenterStart).padding(start = 3.dp).width(3.dp).height(18.dp)
+            .background(if (f) Jx.Bg else Jx.Accent, RoundedCornerShape(2.dp)))
+        Text(label, style = Type.Label.copy(fontWeight = if (f || open) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium),
+            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.align(Alignment.CenterStart).padding(start = 14.dp, end = 10.dp))
     }
 }
 
@@ -311,7 +348,7 @@ fun ActionButton(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (icon != null) JxIcon(icon, 16.dp)
-                Text(text, style = Type.Label)
+                Text(text, style = Type.Label.copy(fontWeight = if (focused) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium))
             }
             if (progress != null) {
                 Spacer(Modifier.height(4.dp))
