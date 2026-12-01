@@ -558,7 +558,7 @@ async function errorsPost(req, env) {
        ON CONFLICT (sig, ver, device) DO UPDATE SET n = n + 1, ts = MAX(ts, excluded.ts),
          msg = excluded.msg, ram = excluded.ram, doing = excluded.doing, trace = excluded.trace`
     ).bind(sig, ver, device, str(e.android, 40), e.tv ? 1 : 0, e.fatal ? 1 : 0, str(e.type, 120),
-           str(e.msg, 300), str(e.ram, 200), str(e.doing, 120), str(e.trace, 4000), t));
+           str(e.msg, 300), str(e.ram, 700), str(e.doing, 120), str(e.trace, 4000), t));
   }
   if (!stmts.length) return json({ error: "items" }, 400);
   await env.DB.batch(stmts);

@@ -40,6 +40,67 @@ object CrashReporter {
         runCatching { prefs(ctx).edit().putBoolean("visible", on).commit() }
     }
 
+    // ── Vigilancia de memoria ──
+    // Cada minuto se anota cuánto usa la app y en qué (Java, nativa = video/decodificadores,
+    // gráficos = imágenes y pantalla). Si un cierre por memoria ocurre, el reporte lleva la
+    // última medida y la más alta, para saber qué la llenó. Si pasa de lo prudente para el
+    // equipo, se vacía la memoria de imágenes antes de que el sistema cierre la app.
+    @Volatile private var memStarted = false
+
+    private fun mb(mi: android.os.Debug.MemoryInfo, k: String) = (mi.getMemoryStat(k)?.toLongOrNull() ?: 0L) / 1024
+
+    fun startMemWatch(ctx: Context) {
+        if (memStarted) return
+        memStarted = true
+        val c = ctx.applicationContext
+        val h = android.os.Handler(android.os.HandlerThread("jox3-memoria").apply { start() }.looper)
+        val am = c.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        val total = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.totalMem / 1_048_576
+        // Límite prudente: ~40 % de la RAM del equipo (en un TV Box de 2 GB, unos 780 MB)
+        val limit = (total * 0.40).toLong().coerceAtLeast(350)
+        val tick = object : Runnable {
+            override fun run() {
+                runCatching {
+                    val mi = android.os.Debug.MemoryInfo().also { android.os.Debug.getMemoryInfo(it) }
+                    val tot = mi.totalPss / 1024L
+                    val txt = "total $tot MB (Java ${mb(mi, "summary.java-heap")}, nativa ${mb(mi, "summary.native-heap")}, " +
+                        "gráficos ${mb(mi, "summary.graphics")}, código ${mb(mi, "summary.code")}, otros ${mb(mi, "summary.private-other")})"
+                    val p = prefs(c)
+                    val ed = p.edit().putString("mem", txt)
+                    if (tot > p.getLong("memMaxV", 0L)) ed.putLong("memMaxV", tot).putString("memMax", txt + " · " + (p.getString("crumb", "") ?: ""))
+                    ed.apply()
+                    if (tot > limit) {
+                        android.util.Log.w("JOX3", "Memoria alta ($txt): se vacían las imágenes")
+                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            runCatching { coil.Coil.imageLoader(c).memoryCache?.clear() }
+                            System.gc()
+                        }
+                        p.edit().putInt("memPress", p.getInt("memPress", 0) + 1).apply()
+                    }
+                }
+                h.postDelayed(this, 60_000L)
+            }
+        }
+        h.postDelayed(tick, 20_000L)
+    }
+
+    /** Lo último y lo más alto que se midió (se borra el máximo al arrancar de nuevo). */
+    private fun memNote(ctx: Context): String {
+        val p = prefs(ctx)
+        val last = p.getString("mem", "").orEmpty()
+        val max = p.getString("memMax", "").orEmpty()
+        val press = p.getInt("memPress", 0)
+        return buildString {
+            if (last.isNotBlank()) append(" · última medida: ").append(last)
+            if (max.isNotBlank() && max != last) append(" · la más alta: ").append(max)
+            if (press > 0) append(" · se vació la memoria de imágenes ").append(press).append(" veces")
+        }
+    }
+
+    private fun resetMem(ctx: Context) {
+        prefs(ctx).edit().remove("mem").remove("memMax").remove("memMaxV").remove("memPress").apply()
+    }
+
     /** Memoria del equipo, para saber si los cierres son de TV Box con poca RAM. */
     private fun ram(ctx: Context): String = runCatching {
         val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
@@ -61,7 +122,7 @@ object CrashReporter {
                 .put("android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
                 .put("tv", ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK))
                 .put("thread", thread)
-                .put("ram", ram(ctx))
+                .put("ram", ram(ctx) + memNote(ctx))
                 .put("doing", prefs(ctx).getString("crumb", "") ?: "")
                 .put("type", e.javaClass.name)
                 .put("message", sanitize(e.message ?: "").take(300))
@@ -134,13 +195,14 @@ object CrashReporter {
                     runCatching { x.traceInputStream?.bufferedReader()?.use { r -> CharArray(6000).let { b -> String(b, 0, maxOf(0, r.read(b))) } } }.getOrNull().orEmpty()
                 else ""
                 add(ctx, exitEntry(ctx, name, x.description ?: human, doing, trace,
-                    ", al cerrarse usaba ${x.pss / 1024} MB (pss) / ${x.rss / 1024} MB (rss)"))
+                    ", al cerrarse usaba ${x.pss / 1024} MB (pss) / ${x.rss / 1024} MB (rss)" + memNote(ctx)))
                 msg = human
             }
         } else if (wasVisible && !javaCrash) {
-            add(ctx, exitEntry(ctx, "CierreSinAviso", "La app murió estando en pantalla (memoria o decodificador)", doing, ""))
+            add(ctx, exitEntry(ctx, "CierreSinAviso", "La app murió estando en pantalla (memoria o decodificador)", doing, "", memNote(ctx)))
             msg = "se cerró sin dejar error (suele ser falta de memoria del equipo o el decodificador)"
         }
+        resetMem(ctx)
         msg?.let { it + if (doing.isNotBlank()) ".\nEstaba en: $doing" else "." }
     }.getOrNull()
 
