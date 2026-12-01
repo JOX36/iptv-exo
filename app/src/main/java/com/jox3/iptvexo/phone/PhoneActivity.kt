@@ -168,11 +168,11 @@ class PhoneActivity : ComponentActivity() {
         com.jox3.iptvexo.tv.data.Downloads.resumePending(this)
 
         Coil.setImageLoader(
-            ImageLoader.Builder(this)
+            ImageLoader.Builder(applicationContext)
                 .okHttpClient(com.jox3.iptvexo.tv.data.ChannelLogos.imageClient(NetClient.api()))
                 .crossfade(160)
                 .respectCacheHeaders(false)
-                .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.20).build() }
+                .memoryCache { MemoryCache.Builder(applicationContext).maxSizePercent(0.20).build() }
                 .diskCache { DiskCache.Builder().directory(cacheDir.resolve("images")).maxSizeBytes(150L * 1024 * 1024).build() }
                 .build()
         )

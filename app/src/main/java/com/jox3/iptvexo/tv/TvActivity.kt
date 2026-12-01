@@ -35,11 +35,11 @@ class TvActivity : ComponentActivity(), TvHost {
         // Imágenes (logos, pósters, fondos): mismo cliente HTTP que la app y caché
         // en disco, así las carátulas no se vuelven a descargar en cada visita.
         Coil.setImageLoader(
-            ImageLoader.Builder(this)
+            ImageLoader.Builder(applicationContext)
                 .okHttpClient(com.jox3.iptvexo.tv.data.ChannelLogos.imageClient(NetClient.api()))
                 .crossfade(180)
                 .respectCacheHeaders(false)
-                .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.12).build() }
+                .memoryCache { MemoryCache.Builder(applicationContext).maxSizePercent(0.12).build() }
                 .diskCache { DiskCache.Builder().directory(cacheDir.resolve("images")).maxSizeBytes(150L * 1024 * 1024).build() }
                 .build()
         )

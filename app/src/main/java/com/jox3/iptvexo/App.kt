@@ -17,9 +17,17 @@ import java.util.Locale
  * de audio FFmpeg, se apaga para que el reproductor siga funcionando.
  */
 class App : Application() {
+    /** El sistema avisa que falta memoria: se suelta la de imágenes antes de que cierre la app. */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+            runCatching { coil.Coil.imageLoader(this).memoryCache?.clear() }
+    }
+
     override fun onCreate() {
         super.onCreate()
         CrashReporter.init(this)
+        CrashReporter.startMemWatch(this)
         // Hora correcta aunque el TV Box tenga mal la zona horaria
         com.jox3.iptvexo.tv.data.AppTime.init(this)
         // Logos automáticos para los canales que el servidor no trae con logo
