@@ -337,6 +337,7 @@ private fun EditScreen(store: ProfileStore, tv: Boolean, profile: Profile?, onDo
     var emoji by remember { mutableStateOf(profile?.emoji ?: Profiles.EMOJIS.shuffled().first()) }
     var color by remember { mutableStateOf(profile?.color ?: Profiles.COLORS.shuffled().first()) }
     var photo by remember { mutableStateOf(profile?.photo.orEmpty()) }
+    var kids by remember { mutableStateOf(profile?.kids == true) }
     var photoError by remember { mutableStateOf("") }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -373,12 +374,12 @@ private fun EditScreen(store: ProfileStore, tv: Boolean, profile: Profile?, onDo
     LaunchedEffect(Unit) { if (tv) { delay(120); runCatching { first.requestFocus() } } }
 
     fun save() {
-        if (profile == null) store.add(name, emoji, color, newPin, photo)
+        if (profile == null) store.add(name, emoji, color, newPin, photo, kids)
         else store.update(profile, name, emoji, color, when {
             newPin != null -> store.hashPin(profile.id, newPin!!)
             removePin -> ""
             else -> profile.pinHash
-        }, photo)
+        }, photo, kids)
         onDone()
     }
 
@@ -457,6 +458,10 @@ private fun EditScreen(store: ProfileStore, tv: Boolean, profile: Profile?, onDo
                     if (hasPin) Btn(tv, "Quitar PIN") { newPin = null; removePin = true }
                 }
             }
+
+            // Perfil infantil
+            if (profile?.isMain != true) Toggle(tv, "🧸 Perfil infantil",
+                if (kids) "Solo categorías para niños, sin contenido de adultos" else "Muestra todas las categorías", kids) { kids = !kids }
 
             if (profile != null) {
                 val withVault = (store.byId(profile.id) ?: profile).vaultId.isNotEmpty()

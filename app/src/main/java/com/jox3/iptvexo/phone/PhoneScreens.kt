@@ -591,7 +591,7 @@ fun PhoneSearch(
     val multi = account != null && accounts.size > 1 && ServerHub.searchAllEnabled(ctx)
     LaunchedEffect(multi) { if (multi) ServerHub.ensureIndexes(ctx, accounts.filter { it.key != account?.key }) }
     val indexVersion by ServerHub.indexVersion
-    val index by produceState<TvRepo.Index?>(null) { value = runCatching { repo.searchIndex() }.getOrNull() }
+    val index by produceState<TvRepo.Index?>(null) { value = runCatching { repo.profileIndex() }.getOrNull() }
     val me = account ?: Account("", "", "")
     val outcome by produceState<com.jox3.iptvexo.tv.data.SmartSearch.Outcome?>(null, query, index, only, indexVersion) {
         val idx = index ?: return@produceState
