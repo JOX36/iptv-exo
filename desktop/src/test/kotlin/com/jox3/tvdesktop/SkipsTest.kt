@@ -33,4 +33,11 @@ class SkipsTest {
         assertEquals(bad, Skips.merge(bad, EpSkip(5000, 65000, -1, 0), merge = true))
         assertEquals(EpSkip(5000, 65000, 1300000, 1380000), Skips.merge(EpSkip(), EpSkip(5000, 65000, 1300000, 1380000), merge = true))
     }
+
+    @Test fun grupoMasGrande() {
+        // Un dato viejo aprendido mal (90 s) no impide anticipar con los que coinciden (±2 s)
+        val g = Skips.cluster(listOf(30_000, 31_000, 29_500, 90_000))
+        assertEquals(3, g?.size)
+        assertEquals(null, Skips.cluster(listOf(30_000, 60_000, 90_000)))
+    }
 }

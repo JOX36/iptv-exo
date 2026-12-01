@@ -59,7 +59,11 @@ object Skips {
     private class Ep(val gen: Int, val srv: String, val series: String, val season: Int, val id: String, val name: String) {
         @Volatile var res = EpSkip()
         @Volatile var tails: List<Long> = emptyList()
+        /** Intros (inicio a fin) de otros capítulos de la serie en este servidor. */
+        @Volatile var intros: List<Pair<Long, Long>> = emptyList()
         @Volatile var predicted = -1L
+        /** Intro anticipada por los otros capítulos (mientras no se conozca la de este). */
+        @Volatile var predIntro: LongRange? = null
         @Volatile var badIntro = false
         @Volatile var badCredits = false
     }
@@ -86,6 +90,7 @@ object Skips {
                     fetchedAt[key] = now
                     eps.forEach { (id, r) -> saveResult(ep.srv, id, r, merge = true) }
                     saveTails(ep.srv, ep.series, eps.values.filter { it.hasCredits && it.dur > it.creditsStart }.map { it.dur - it.creditsStart })
+                    saveIntros(ep.srv, ep.series, eps.filter { it.key != ep.id && it.value.hasIntro }.values.map { it.introStart to it.introEnd })
                     flush()
                     if (gen != g) return@execute
                     load(ep)
@@ -159,23 +164,73 @@ object Skips {
         ep.badCredits = cacheObj().optBoolean("b|${ep.srv}|${ep.id}|credits")
         ep.res = result(ep.srv, ep.id)
         ep.tails = tails(ep.srv, ep.series)
+        ep.intros = intros(ep.srv, ep.series)
+    }
+
+    /**
+     * El grupo más grande de valores que coinciden (±[tol]); null si tiene menos de [min]. Así un
+     * resultado viejo aprendido mal no impide anticipar (igual que Android #176/#177).
+     */
+    internal fun cluster(values: List<Long>, tol: Long = 2_000, min: Int = 3): List<Long>? {
+        if (values.size < min) return null
+        val s = values.sorted()
+        var best: List<Long> = emptyList()
+        for (i in s.indices) {
+            val g = s.filter { kotlin.math.abs(it - s[i]) <= tol }
+            if (g.size > best.size) best = g
+        }
+        return best.takeIf { it.size >= min }
+    }
+
+    /** Intro anticipada: si en los otros capítulos empezó y terminó siempre en el mismo segundo (±2 s). */
+    private fun predictIntro(ep: Ep) {
+        if (ep.res.hasIntro || ep.badIntro || ep.res.introStart == -2L || ep.predIntro != null) return
+        val starts = cluster(ep.intros.map { it.first }) ?: return
+        val group = ep.intros.filter { it.first in starts }
+        val ends = cluster(group.map { it.second }) ?: return
+        val s = starts.sorted()[starts.size / 2]; val e = ends.sorted()[ends.size / 2]
+        if (e - s !in 12_000L..200_000L) return
+        ep.predIntro = s..e
+        if (ep.gen == gen) publish(ep, "Intro anticipada por los otros capítulos")
+    }
+
+    /**
+     * Intro y créditos marcados por personas (TheIntroDB o AniSkip): mandan sobre lo estimado y
+     * lo aprendido, salvo lo que se reportó como mal. Se guardan y se comparten. Igual que Android.
+     */
+    fun applyExternal(epId: String, introStart: Long, introEnd: Long, creditsStart: Long, exact: Boolean) {
+        val ep = cur ?: return
+        worker.execute {
+            if (ep.gen != gen || ep.id != epId) return@execute
+            var r = ep.res
+            if (introStart >= 0 && introEnd > introStart && !ep.badIntro) r = r.copy(introStart = introStart, introEnd = introEnd)
+            if (creditsStart > 0 && !ep.badCredits) r = r.copy(creditsStart = creditsStart)
+            if (r == ep.res) return@execute
+            ep.res = r.copy(dur = durMs)
+            ep.predIntro = null; ep.predicted = -1
+            saveResult(ep.srv, ep.id, ep.res, merge = false)
+            flush()
+            publish(ep, if (exact) "Intro y créditos exactos (TheIntroDB)" else "Intro y créditos del anime (AniSkip)")
+            push(ep, bad = emptyList(), eps = listOf(ep.id to ep.res))
+        }
     }
 
     /** Créditos estimados: si en otros capítulos duran siempre lo mismo (±4 s). Igual que Android. */
     private fun predict(ep: Ep) {
+        predictIntro(ep)
         val d = durMs
-        if (d <= 0 || ep.predicted >= 0 || ep.res.hasCredits || ep.res.creditsStart == -2L || ep.badCredits || ep.tails.size < 3) return
-        val t = ep.tails.sorted()
-        if (t.last() - t.first() > 8_000) return
-        ep.predicted = d - t[t.size / 2]
-        if (ep.gen == gen) publish(ep, "Créditos estimados por los otros capítulos")
+        if (d <= 0 || ep.predicted >= 0 || ep.res.hasCredits || ep.res.creditsStart == -2L || ep.badCredits) return
+        // El grupo más grande de capítulos cuyos créditos duran lo mismo (±2 s)
+        val t = cluster(ep.tails) ?: return
+        ep.predicted = d - t.sorted()[t.size / 2]
+        if (ep.gen == gen) publish(ep, "Créditos anticipados por los otros capítulos")
     }
 
     private fun publish(ep: Ep, note: String) {
         val r = ep.res
         setState(ep.gen, SkipState(
             epId = ep.id,
-            intro = if (r.hasIntro && !ep.badIntro) r.introStart..r.introEnd else null,
+            intro = if (r.hasIntro && !ep.badIntro) r.introStart..r.introEnd else if (!ep.badIntro) ep.predIntro else null,
             creditsAt = when { ep.badCredits -> -1; r.hasCredits -> r.creditsStart; else -> ep.predicted },
             note = note,
         ))
@@ -216,6 +271,17 @@ object Skips {
         val key = "r2|$srv|$ep"
         cacheObj().remove(key)
         cacheObj().put(key, "${k.introStart},${k.introEnd},${k.creditsStart},${k.dur}")
+    }
+
+    private fun intros(srv: String, series: String): List<Pair<Long, Long>> =
+        cacheObj().optString("in|$srv|$series").split(",").mapNotNull { p ->
+            val a = p.split(':'); a.getOrNull(0)?.toLongOrNull()?.let { s -> a.getOrNull(1)?.toLongOrNull()?.let { s to it } }
+        }
+
+    private fun saveIntros(srv: String, series: String, add: List<Pair<Long, Long>>) {
+        val ok = add.filter { (s, e) -> s >= 0 && e - s in 12_000L..200_000L }
+        if (ok.isEmpty()) return
+        cacheObj().put("in|$srv|$series", (ok + intros(srv, series)).distinct().take(16).joinToString(",") { "${it.first}:${it.second}" })
     }
 
     private fun tails(srv: String, series: String): List<Long> =

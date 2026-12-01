@@ -942,7 +942,11 @@ private fun SkipLayer(live: LiveController, overlay: Boolean, modifier: Modifier
                 PillButton("Siguiente episodio") { live.vod?.next?.invoke() }
             }
         } else PillButton("Saltar intro") { live.skipIntro() }
-    } else if (live.skipNotice.isNotEmpty()) Text(live.skipNotice, color = Jx.Text, fontFamily = Exo2, fontSize = 14.sp,
+    } else if (live.undoVisible) Box(modifier.padding(end = 40.dp, bottom = bottom)) {
+        // 6 s después de saltar la intro, por si se comió algo (igual que Android)
+        PillButton("↩ Volver") { live.undoSkip() }
+    }
+    else if (live.skipNotice.isNotEmpty()) Text(live.skipNotice, color = Jx.Text, fontFamily = Exo2, fontSize = 14.sp,
         modifier = modifier.padding(end = 40.dp, bottom = bottom)
             .background(Color(0xCC070A0F), RoundedCornerShape(20.dp)).padding(horizontal = 16.dp, vertical = 8.dp))
 }
