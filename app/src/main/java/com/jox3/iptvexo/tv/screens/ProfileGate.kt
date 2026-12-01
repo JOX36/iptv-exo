@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -185,7 +186,7 @@ private fun ProfileZoom(p: Profile, from: androidx.compose.ui.geometry.Rect?, sc
             .offset { androidx.compose.ui.unit.IntOffset((cx - side / 2).toInt(), (cy - side / 2).toInt()) }
             .size(sideDp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(sideDp * 0.22f)).background(Color(p.color)),
+            .clip(CircleShape).background(Color(Profiles.tone(p.color))),
         contentAlignment = Alignment.Center,
     ) {
         BasicText(p.emoji, modifier = Modifier.graphicsLayer { alpha = (1f - t * 2.2f).coerceIn(0f, 1f) },
@@ -203,7 +204,7 @@ private fun ProfileReveal() {
         a.animateTo(0f, androidx.compose.animation.core.tween(520, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
         ProfileEnter.reveal.value = null
     }
-    Box(Modifier.fillMaxSize().graphicsLayer { alpha = a.value }.background(Color(p.color)), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = a.value }.background(Color(Profiles.tone(p.color))), contentAlignment = Alignment.Center) {
         BasicText(p.emoji, modifier = Modifier.graphicsLayer { val k = 1f + (1f - a.value) * 0.6f; scaleX = k; scaleY = k; alpha = a.value },
             style = TextStyle(fontSize = 64.sp, textAlign = TextAlign.Center))
     }
@@ -219,7 +220,7 @@ private fun PickScreen(
 ) {
     val first = remember { FocusRequester() }
     LaunchedEffect(manage) { if (tv) { delay(120); runCatching { first.requestFocus() } } }
-    val size = if (tv) 112.dp else 104.dp
+    val size = if (tv) 118.dp else 92.dp
     val tiles: List<@Composable () -> Unit> = buildList {
         store.list.forEachIndexed { i, p ->
             add {
@@ -244,16 +245,16 @@ private fun PickScreen(
         Spacer(Modifier.height(if (tv) 24.dp else 36.dp))
         Txt(if (manage) "Administrar perfiles" else "¿Quién está viendo?", if (tv) 34 else 30, Jx.Text, display = true)
         Spacer(Modifier.height(6.dp))
-        Txt(if (manage) "Elige un perfil para cambiar su nombre, emoji, color o PIN"
-            else "Cada perfil tiene su propio Seguir viendo y sus favoritos", if (tv) 14 else 14, Jx.Muted, center = true)
+        Txt(if (manage) "Elige un perfil para cambiar su nombre, avatar, color o PIN"
+            else "Toca tu perfil", if (tv) 15 else 15, Jx.Muted, center = true)
         Spacer(Modifier.height(if (tv) 32.dp else 32.dp))
 
         if (tv) {
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) { tiles.forEach { it() } }
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
-                tiles.chunked(2).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) { row.forEach { it() } }
+            Column(verticalArrangement = Arrangement.spacedBy(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                tiles.chunked(3).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { row.forEach { it() } }
                 }
             }
         }
@@ -275,7 +276,9 @@ private fun ProfileTile(tv: Boolean, p: Profile, size: Dp, manage: Boolean, modi
             Avatar(p.emoji, p.color, size, ring = f, lock = p.hasPin, edit = manage,
                 modifier = Modifier.onGloballyPositioned { onBounds(it.boundsInWindow()) })
             Spacer(Modifier.height(10.dp))
-            Txt(p.name, if (tv) 15 else 16, if (f || !tv) Jx.Text else Jx.Muted, bold = f, maxLines = 1)
+            Box(Modifier.widthIn(max = size + 8.dp)) {
+                Txt(p.name, if (tv) 16 else 15, if (f || !tv) Jx.Text else Jx.Muted, bold = true, maxLines = 1, center = true)
+            }
         }
     }
 }
@@ -285,11 +288,11 @@ private fun AddTile(tv: Boolean, size: Dp, onClick: () -> Unit) {
     Press(tv, onClick, scale = 1.08f) { f ->
         Column(Modifier.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
-                Modifier.size(size).border(if (f) 3.dp else 2.dp, if (f) Jx.Accent else Jx.Line, RoundedCornerShape(size * 0.22f)),
+                Modifier.size(size).border(if (f) 3.dp else 2.dp, if (f) Jx.Accent else Jx.Line, CircleShape),
                 contentAlignment = Alignment.Center,
             ) { Txt("+", (size.value * 0.42f).toInt(), if (f) Jx.Accent else Jx.Muted) }
             Spacer(Modifier.height(10.dp))
-            Txt("Agregar", if (tv) 15 else 16, if (f) Jx.Text else Jx.Muted, maxLines = 1)
+            Txt("Agregar", if (tv) 16 else 15, if (f) Jx.Text else Jx.Muted, maxLines = 1)
         }
     }
 }
@@ -297,22 +300,25 @@ private fun AddTile(tv: Boolean, size: Dp, onClick: () -> Unit) {
 @Composable
 private fun Avatar(emoji: String, color: Long, size: Dp, ring: Boolean = false, lock: Boolean = false, edit: Boolean = false,
                    modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(size * 0.22f)
-    Box(
-        modifier.size(size)
-            .then(if (ring) Modifier.border(3.dp, Jx.Text, shape) else Modifier)
-            .padding(if (ring) 5.dp else 0.dp)
-            .clip(shape).background(Color(color)),
-        contentAlignment = Alignment.Center,
-    ) {
-        BasicText(emoji, style = TextStyle(fontSize = (size.value * 0.46f).sp, textAlign = TextAlign.Center))
-        if (edit) Box(Modifier.fillMaxSize().background(Color(0x88070A0F)), contentAlignment = Alignment.Center) {
-            BasicText("✏️", style = TextStyle(fontSize = (size.value * 0.26f).sp))
+    // Redondo, con color profundo y aro cian al elegirlo (estilo de las apps de streaming)
+    Box(modifier.size(size)) {
+        Box(
+            Modifier.fillMaxSize()
+                .then(if (ring) Modifier.border(3.dp, Jx.Accent, CircleShape) else Modifier)
+                .padding(if (ring) 5.dp else 0.dp)
+                .clip(CircleShape).background(Color(Profiles.tone(color))),
+            contentAlignment = Alignment.Center,
+        ) {
+            BasicText(emoji, style = TextStyle(fontSize = (size.value * 0.46f).sp, textAlign = TextAlign.Center))
+            if (edit) Box(Modifier.fillMaxSize().background(Color(0x88070A0F)), contentAlignment = Alignment.Center) {
+                BasicText("✏️", style = TextStyle(fontSize = (size.value * 0.26f).sp))
+            }
         }
         if (lock) Box(
-            Modifier.align(Alignment.BottomEnd).padding(6.dp).size(size * 0.26f).background(Color(0xCC070A0F), CircleShape),
+            Modifier.align(Alignment.BottomEnd).size(size * 0.28f).background(Color(0xFF0B1018), CircleShape)
+                .border(2.dp, Jx.Bg, CircleShape),
             contentAlignment = Alignment.Center,
-        ) { BasicText("🔒", style = TextStyle(fontSize = (size.value * 0.13f).sp)) }
+        ) { BasicText("🔒", style = TextStyle(fontSize = (size.value * 0.12f).sp)) }
     }
 }
 
@@ -363,47 +369,71 @@ private fun EditScreen(store: ProfileStore, tv: Boolean, profile: Profile?, onDo
                 placeholder = "Ej.: María")
             else PhoneField("Nombre", name, { name = it.take(20) }, placeholder = "Ej.: María")
 
-            Txt("Emoji", 13, Jx.TextSoft)
+            Txt("Avatar", 13, Jx.TextSoft)
+            // Temas de avatares: se abre en el del avatar actual
+            var theme by remember { mutableStateOf(Profiles.AVATARS.indexOfFirst { emoji in it.second }.coerceAtLeast(0)) }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Profiles.AVATARS.forEachIndexed { i, (label, _) ->
+                    Press(tv, { theme = i }, shape = RoundedCornerShape(16.dp)) { f ->
+                        Box(Modifier.clip(RoundedCornerShape(16.dp))
+                            .background(if (i == theme) Jx.Accent else Jx.Surface)
+                            .then(if (f) Modifier.border(2.dp, Jx.Text, RoundedCornerShape(16.dp)) else Modifier)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)) {
+                            Txt(label, 13, if (i == theme) Jx.OnAccent else Jx.TextSoft, bold = i == theme, maxLines = 1)
+                        }
+                    }
+                }
+            }
+            val perRow = if (tv) 9 else 6
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Profiles.EMOJIS.chunked(8).forEach { row ->
+                Profiles.AVATARS[theme].second.chunked(perRow).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         row.forEach { e ->
-                            Press(tv, { emoji = e }, shape = RoundedCornerShape(12.dp)) { f ->
+                            Press(tv, { emoji = e }, shape = CircleShape) { f ->
                                 Box(
-                                    Modifier.size(if (tv) 40.dp else 36.dp).clip(RoundedCornerShape(12.dp))
-                                        .background(if (e == emoji) Color(color) else Jx.Surface)
-                                        .then(if (f) Modifier.border(2.dp, Jx.Accent, RoundedCornerShape(12.dp)) else Modifier),
+                                    Modifier.size(if (tv) 42.dp else 44.dp).clip(CircleShape)
+                                        .background(if (e == emoji) Color(Profiles.tone(color)) else Jx.Surface)
+                                        .then(if (f || e == emoji) Modifier.border(2.dp, if (f) Jx.Accent else Jx.Text, CircleShape) else Modifier),
                                     contentAlignment = Alignment.Center,
-                                ) { BasicText(e, style = TextStyle(fontSize = if (tv) 20.sp else 19.sp)) }
+                                ) { BasicText(e, style = TextStyle(fontSize = if (tv) 21.sp else 22.sp)) }
                             }
                         }
                     }
                 }
             }
 
-            Txt("Color", 13, Jx.TextSoft)
-            Row(horizontalArrangement = Arrangement.spacedBy(if (tv) 12.dp else 8.dp)) {
+            Txt("Color del fondo", 13, Jx.TextSoft)
+            Row(horizontalArrangement = Arrangement.spacedBy(if (tv) 10.dp else 5.dp)) {
                 Profiles.COLORS.forEach { c ->
                     Press(tv, { color = c }, shape = CircleShape) { f ->
                         Box(
-                            Modifier.size(if (tv) 36.dp else 34.dp)
-                                .then(if (c == color || f) Modifier.border(3.dp, if (f) Jx.Accent else Jx.Text, CircleShape) else Modifier)
-                                .padding(5.dp).background(Color(c), CircleShape)
+                            Modifier.size(if (tv) 34.dp else 28.dp)
+                                .then(if (Profiles.tone(color) == c || f) Modifier.border(3.dp, if (f) Jx.Accent else Jx.Text, CircleShape) else Modifier)
+                                .padding(4.dp).background(Color(c), CircleShape)
                         )
                     }
                 }
             }
 
-            Txt(if (hasPin) "🔒 Este perfil pide PIN para entrar" else "Sin PIN: cualquiera puede entrar", 13, Jx.TextSoft)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Btn(tv, if (hasPin) "Cambiar PIN" else "Poner PIN") { pinStep = 1; pinError = "" }
-                if (hasPin) Btn(tv, "Quitar PIN") { newPin = null; removePin = true }
+            // Seguridad
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Jx.Surface)
+                .border(1.dp, Jx.Line, RoundedCornerShape(14.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Txt("🔒 PIN", 15, Jx.Text, bold = true)
+                Txt(if (hasPin) "Este perfil pide PIN para entrar" else "Sin PIN: cualquiera puede entrar", 13, Jx.Muted)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Btn(tv, if (hasPin) "Cambiar PIN" else "Poner PIN") { pinStep = 1; pinError = "" }
+                    if (hasPin) Btn(tv, "Quitar PIN") { newPin = null; removePin = true }
+                }
             }
 
             if (profile != null) {
                 val withVault = (store.byId(profile.id) ?: profile).vaultId.isNotEmpty()
-                Txt(if (withVault) "☁️ Sus servidores se guardan con un código JOX3" else "☁️ Lleva tus servidores a cualquier equipo con un código", 13, Jx.TextSoft)
-                Btn(tv, if (withVault) "Mis servidores en la nube" else "Guardar mis servidores en la nube") { onVault(profile) }
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Jx.Surface)
+                    .border(1.dp, Jx.Line, RoundedCornerShape(14.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Txt("☁️ Servidores en la nube", 15, Jx.Text, bold = true)
+                    Txt(if (withVault) "Se guardan con tu código JOX3" else "Llévalos a cualquier equipo con un código", 13, Jx.Muted)
+                    Btn(tv, if (withVault) "Mis servidores en la nube" else "Guardar mis servidores") { onVault(profile) }
+                }
             }
 
             Spacer(Modifier.height(4.dp))

@@ -482,7 +482,7 @@ private fun Header(accounts: AccountStore, account: Account, onSwitch: (Account)
         val pc = com.jox3.iptvexo.tv.LocalProfile.current
         pc.profile?.let { p ->
             Box(
-                Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(androidx.compose.ui.graphics.Color(p.color))
+                Modifier.size(36.dp).clip(androidx.compose.foundation.shape.CircleShape).background(androidx.compose.ui.graphics.Color(com.jox3.iptvexo.tv.data.Profiles.tone(p.color)))
                     .clickable(onClickLabel = "Cambiar perfil") { pc.switch() },
                 contentAlignment = Alignment.Center,
             ) {
