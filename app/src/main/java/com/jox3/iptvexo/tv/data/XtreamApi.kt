@@ -145,7 +145,9 @@ class XtreamApi(val account: Account) {
                 epgId = o["epg_channel_id"].orEmpty().takeUnless { it == "null" }.orEmpty(),
                 archiveDays = if (o["tv_archive"] == "1") (o["tv_archive_duration"]?.toDoubleOrNull()?.toInt() ?: 1).coerceAtLeast(1) else 0,
             )
-        }.let { list ->
+        }.let { list -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            // Fuera del hilo de la pantalla: con miles de canales, limpiar nombres y buscar
+            // logos congelaba la TV ("la app no responde")
             // Nombres limpios; el prefijo que repiten todos los canales de una categoría
             // ("PREMIUM | SPACE HD", "PREMIUM | TNT HD"…) se quita
             val names = HashMap<String, String>(list.size * 2)
@@ -153,7 +155,7 @@ class XtreamApi(val account: Account) {
                 Names.channelList(g.map { it.name }, liveCatNames[cat].orEmpty()).forEachIndexed { i, n -> names[g[i].id] = n }
             }
             list.map { it.copy(name = names[it.id] ?: Names.channel(it.name)) }
-        }.distinctBy { it.id }   // algunos servidores repiten el mismo título (y una lista con claves repetidas cierra la app)
+        } }.distinctBy { it.id }   // algunos servidores repiten el mismo título (y una lista con claves repetidas cierra la app)
             .let { ChannelLogos.fill(it) }   // sin logo: se busca por el nombre
     }
 

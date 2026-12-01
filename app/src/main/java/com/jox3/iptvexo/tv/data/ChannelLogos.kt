@@ -21,7 +21,7 @@ import java.text.Normalizer
  */
 object ChannelLogos {
     private var prefs: SharedPreferences? = null
-    private val mem = HashMap<String, String>()   // clave → enlace ("" = no hay)
+    private val mem = java.util.concurrent.ConcurrentHashMap<String, String>()   // clave → enlace ("" = no hay); se usa desde varios hilos
 
     private const val OK_TTL = 30L * 86_400_000L
     private const val MISS_TTL = 3L * 86_400_000L
@@ -32,13 +32,20 @@ object ChannelLogos {
         "1080", "720", "480p", "60fps", "50fps", "fps", "backup", "alt", "lat", "latino", "tv")
 
     /** Igual que key() en server/sync/tools/logos.py: "ARGENTINA: TYC SPORTS #2 • HD" → "tycsports2". */
+    // Compiladas una sola vez (antes se armaban por cada canal, miles de veces)
+    private val RX_MARKS = Regex("\\p{Mn}+")
+    private val RX_BRACKETS = Regex("\\[[^\\]]*\\]|\\([^)]*\\)")
+    private val RX_SPLIT = Regex("[:|]")
+    private val RX_ALNUM = Regex("[a-z0-9]")
+    private val RX_TOKENS = Regex("[a-z0-9]+")
+
     fun key(name: String): String {
-        var s = Normalizer.normalize(name.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
-        s = s.replace(Regex("\\[[^\\]]*\\]|\\([^)]*\\)"), " ")
-        val parts = s.split(Regex("[:|]")).filter { Regex("[a-z0-9]").containsMatchIn(it) }
+        var s = RX_MARKS.replace(Normalizer.normalize(name.lowercase(), Normalizer.Form.NFD), "")
+        s = RX_BRACKETS.replace(s, " ")
+        val parts = s.split(RX_SPLIT).filter { RX_ALNUM.containsMatchIn(it) }
         if (parts.isNotEmpty()) s = parts.last()
         s = s.replace("&", " and ").replace("+", " plus ")
-        val toks = Regex("[a-z0-9]+").findAll(s).map { it.value }.toList()
+        val toks = RX_TOKENS.findAll(s).map { it.value }.toList()
         val kept = toks.filter { it !in DROP }
         return (kept.ifEmpty { toks }).joinToString("").take(60)
     }
@@ -83,7 +90,9 @@ object ChannelLogos {
      * por si su enlace está roto (muchos servidores tienen logos que ya no cargan). Consulta al
      * servidor de la app lo que falte, máx. 2,5 s.
      */
-    suspend fun fill(list: List<Channel>): List<Channel> {
+    suspend fun fill(list: List<Channel>): List<Channel> = withContext(Dispatchers.Default) { fillNow(list) }
+
+    private suspend fun fillNow(list: List<Channel>): List<Channel> {
         if (prefs == null || list.isEmpty()) return list
         val ask = missing(list.map { it.name })
         // Lo que no alcance en 2,5 s (listas enormes, como el catálogo completo) sigue en segundo plano
