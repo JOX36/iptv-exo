@@ -33,6 +33,7 @@ class AccountStore(context: Context) {
 
     /** Guarda la cuenta (la más reciente primero) y la marca como activa. */
     fun use(acc: Account) {
+        if (all().none { it.key == acc.key }) Vault.markAdded(app, acc.key)   // la volvió a agregar a mano
         val list = listOf(acc) + all().filter { it.key != acc.key }
         val arr = JSONArray()
         list.take(MAX_ACCOUNTS).forEach { a -> arr.put(JSONObject().put("host", a.host).put("user", a.user).put("pass", a.pass)) }
@@ -62,6 +63,7 @@ class AccountStore(context: Context) {
     /** Elimina la cuenta del equipo junto con sus favoritos, recientes e historial. */
     fun delete(acc: Account) {
         remove(acc)
+        Vault.markRemoved(app, acc.key)   // que el respaldo con código JOX3 no la vuelva a traer
         ServerHub.forget(acc)
         ProfileStore.wipeAccount(app, acc)
         ServerAccess.forget(app, acc.key)
