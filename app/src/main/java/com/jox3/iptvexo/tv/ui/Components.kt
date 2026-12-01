@@ -38,6 +38,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Surface
@@ -129,20 +130,22 @@ fun CategoryItem(
 ) {
     FocusSurface(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth().height(38.dp),
+        modifier = modifier.fillMaxWidth().height(46.dp),
         focusedScale = 1f,
         container = Color.Transparent,
-        focusedContainer = Jx.Text,
+        // Cian con letra oscura (como el menú del reproductor): el blanco encandila en la TV y se come la letra
+        focusedContainer = Jx.Accent,
         content = if (open) Jx.Accent else Jx.TextSoft,
-        focusedContent = Jx.Bg,
+        focusedContent = Jx.OnAccent,
         ring = false,
     ) {
         val f = LocalSurfaceFocused.current
-        if (open) Box(Modifier.align(Alignment.CenterStart).padding(start = 3.dp).width(3.dp).height(18.dp)
-            .background(if (f) Jx.Bg else Jx.Accent, RoundedCornerShape(2.dp)))
-        Text(label, style = Type.Label.copy(fontWeight = if (f || open) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium),
+        if (open) Box(Modifier.align(Alignment.CenterStart).padding(start = 3.dp).width(4.dp).height(22.dp)
+            .background(if (f) Jx.OnAccent else Jx.Accent, RoundedCornerShape(2.dp)))
+        Text(label, style = Type.Label.copy(fontSize = 16.sp,
+            fontWeight = if (f || open) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium),
             maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            modifier = Modifier.align(Alignment.CenterStart).padding(start = 14.dp, end = 10.dp))
+            modifier = Modifier.align(Alignment.CenterStart).padding(start = 15.dp, end = 10.dp))
     }
 }
 
@@ -331,15 +334,15 @@ fun ActionButton(
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (primary) Jx.Accent else Color(0x99101722),
             contentColor = if (primary) Jx.OnAccent else Jx.Text,
-            focusedContainerColor = if (primary) Jx.Accent else Jx.Text,
-            focusedContentColor = if (primary) Jx.OnAccent else Jx.Bg,
+            focusedContainerColor = Jx.Accent,
+            focusedContentColor = Jx.OnAccent,
         ),
         border = ClickableSurfaceDefaults.border(),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
     ) {
         // Borde propio (ver FocusSurface)
         when {
-            focused -> Box(Modifier.matchParentSize().border(2.dp, if (primary) Jx.Text else Jx.Accent, RoundedCornerShape(10.dp)))
+            focused -> Box(Modifier.matchParentSize().border(2.dp, Jx.Text, RoundedCornerShape(10.dp)))
             !primary -> Box(Modifier.matchParentSize().border(1.dp, Color(0xFF3A4B5E), RoundedCornerShape(10.dp)))
         }
         Column(
