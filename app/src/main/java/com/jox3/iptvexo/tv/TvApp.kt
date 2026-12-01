@@ -696,7 +696,7 @@ private fun ProfileRailButton(p: com.jox3.iptvexo.tv.data.Profile, expanded: Boo
     ) {
         Row(Modifier.fillMaxSize().padding(start = 9.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(30.dp).background(Color(p.color), RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(30.dp).background(Color(com.jox3.iptvexo.tv.data.Profiles.tone(p.color)), androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
                 androidx.compose.foundation.text.BasicText(p.emoji,
                     style = androidx.compose.ui.text.TextStyle(fontSize = androidx.compose.ui.unit.TextUnit(15f, androidx.compose.ui.unit.TextUnitType.Sp)))
             }

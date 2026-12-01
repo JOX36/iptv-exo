@@ -32,15 +32,29 @@ object Profiles {
     const val MAIN = "principal"
     const val MAX = 5
 
-    /** Colores llamativos para el fondo del avatar. */
+    /** Colores profundos para el fondo del avatar (se ven elegantes y el emoji resalta). */
     val COLORS = listOf(
+        0xFF9F1239L, 0xFF9A3412L, 0xFF854D0EL, 0xFF166534L, 0xFF0E7490L,
+        0xFF1E40AFL, 0xFF5B21B6L, 0xFF9D174DL, 0xFF115E59L, 0xFF334155L,
+    )
+
+    /** Los colores de antes (muy chillones): los perfiles que ya los tenían se ven con su versión profunda. */
+    private val LEGACY = listOf(
         0xFFFF3B6BL, 0xFFFF7A00L, 0xFFFFC400L, 0xFF22C55EL,
         0xFF00C2FFL, 0xFF3B82F6L, 0xFF8B5CF6L, 0xFFEC4899L,
     )
-    val EMOJIS = listOf(
-        "😎", "🦁", "🐯", "🐼", "🦊", "🐸", "🦄", "🐶",
-        "🌸", "⚽", "🎮", "🎸", "🍕", "🚀", "👑", "🔥",
+
+    /** Color con el que se pinta un avatar. */
+    fun tone(color: Long): Long = LEGACY.indexOf(color).takeIf { it >= 0 }?.let { COLORS[it] } ?: color
+
+    /** Avatares por tema (emojis simples, que se ven bien hasta en TV Box viejos). */
+    val AVATARS: List<Pair<String, List<String>>> = listOf(
+        "Animales" to listOf("🦁", "🐯", "🐼", "🦊", "🐶", "🐱", "🐨", "🐸", "🦄", "🐺", "🦉", "🐧", "🐙", "🦖", "🐵", "🐰", "🐻", "🦈"),
+        "Personajes" to listOf("😎", "🤠", "🥷", "🧙", "🦸", "🦹", "🧛", "🧜", "👸", "🤴", "👽", "🤖", "👻", "🎅", "😺", "🤡", "💀", "🎃"),
+        "Deportes" to listOf("⚽", "🏀", "🏈", "⚾", "🎾", "🏐", "🏓", "🥊", "🏎️", "🚴", "🏆", "🥇", "⛳", "🏄", "🎳", "🥋", "🏒", "🎯"),
+        "Diversión" to listOf("🎮", "🎸", "🎧", "🎬", "🍿", "🍕", "🍔", "🍩", "🚀", "👑", "🔥", "🌸", "🌈", "⭐", "💎", "🎈", "🌙", "⚡"),
     )
+    val EMOJIS = AVATARS.flatMap { it.second }
 
     /**
      * Perfil en uso mientras la app está abierta. Es el mismo para TODOS los servidores:
