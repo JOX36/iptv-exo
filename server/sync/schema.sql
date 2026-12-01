@@ -128,3 +128,23 @@ CREATE TABLE IF NOT EXISTS logos (
   k   TEXT PRIMARY KEY,
   url TEXT NOT NULL
 );
+
+-- Cierres y errores de la app (ya limpios de usuarios, claves y servidores).
+-- Uno por error, versión y equipo: si se repite solo sube "n" (pocas escrituras).
+CREATE TABLE IF NOT EXISTS app_errors (
+  sig     TEXT    NOT NULL,
+  ver     TEXT    NOT NULL,
+  device  TEXT    NOT NULL,
+  android TEXT    NOT NULL DEFAULT '',
+  tv      INTEGER NOT NULL DEFAULT 0,
+  fatal   INTEGER NOT NULL DEFAULT 0,
+  type    TEXT    NOT NULL DEFAULT '',
+  msg     TEXT    NOT NULL DEFAULT '',
+  ram     TEXT    NOT NULL DEFAULT '',
+  doing   TEXT    NOT NULL DEFAULT '',
+  trace   TEXT    NOT NULL DEFAULT '',
+  n       INTEGER NOT NULL DEFAULT 1,
+  first   INTEGER NOT NULL,
+  ts      INTEGER NOT NULL,
+  PRIMARY KEY (sig, ver, device)
+);

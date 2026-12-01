@@ -19,6 +19,7 @@ import java.util.Locale
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
+        CrashReporter.init(this)
         // Hora correcta aunque el TV Box tenga mal la zona horaria
         com.jox3.iptvexo.tv.data.AppTime.init(this)
         // Logos automáticos para los canales que el servidor no trae con logo

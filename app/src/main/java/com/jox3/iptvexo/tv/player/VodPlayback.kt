@@ -184,6 +184,7 @@ class VodPlayback(private val context: Context, private val lib: LibraryStore) {
     private var pausedByApp = false
 
     fun open(items: List<VodItem>, start: Int) {
+        com.jox3.iptvexo.CrashReporter.crumb("Video: " + (items.getOrNull(start)?.title ?: ""))
         if (items.isEmpty()) return
         beforeOpen()
         saveProgress()

@@ -63,7 +63,17 @@ class TvActivity : ComponentActivity(), TvHost {
     /** Si la app se cerró por un error, mostrar qué pasó (una sola vez). */
     private fun showLastCrash() {
         val crash = App.takeLastCrash(this)
-        if (crash.isEmpty()) return
+        // Cierres sin error de Java (memoria, decodificador, congelada): también se avisan y se envían
+        val exit = CrashReporter.checkLastExit(this, javaCrash = crash.isNotEmpty())
+        CrashReporter.upload(this)
+        if (crash.isEmpty()) {
+            if (exit != null) android.app.AlertDialog.Builder(this)
+                .setTitle("La app se cerró la última vez")
+                .setMessage("Causa: $exit\n\nSe envió el reporte para revisarlo.")
+                .setPositiveButton("Entendido", null)
+                .show()
+            return
+        }
         val ffmpegOff = !PlayerSafety.ffmpegAllowed(this)
         val msg = (if (ffmpegOff) "El audio avanzado (FFmpeg) se desactivó para evitar que vuelva a pasar. " +
             "Se volverá a activar solo con la próxima actualización.\n\n" else "") + "Detalle técnico:\n" + crash.take(1500)
@@ -74,8 +84,14 @@ class TvActivity : ComponentActivity(), TvHost {
             .show()
     }
 
+    override fun onPause() {
+        CrashReporter.visible(this, false)
+        super.onPause()
+    }
+
     override fun onResume() {
         super.onResume()
+        CrashReporter.visible(this, true)
         updater.onResume()
         player.repo?.library?.refreshProgress()
     }

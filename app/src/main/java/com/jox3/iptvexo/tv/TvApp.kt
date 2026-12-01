@@ -110,6 +110,7 @@ interface TvHost {
 /** Navegación disponible para cada pantalla. */
 class Nav(private val stack: MutableList<Route>, private val beforeDetail: () -> Unit = {}) {
     fun open(route: Route) {
+        com.jox3.iptvexo.CrashReporter.crumb("Pantalla: " + route::class.simpleName)
         if (route is Route.MovieDetail || route is Route.SeriesDetail) {
             // Recordar en qué tarjeta estaba el foco para volver a ella al cerrar
             if (stack.size == 1) beforeDetail()

@@ -54,6 +54,15 @@ jobs:
           workingDirectory: server/sync
           command: d1 execute jox3 --remote --command "SELECT k, datetime(ts/1000,'unixepoch') AS cuando, substr(v,1,160) AS v FROM ai_cache WHERE k LIKE 't|%' ORDER BY ts DESC LIMIT 6"
 
+      - name: Últimos cierres de la app
+        uses: cloudflare/wrangler-action@v3
+        continue-on-error: true
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: server/sync
+          command: d1 execute jox3 --remote --command "SELECT datetime(ts/1000,'unixepoch') AS cuando, n, ver, device, android, type, substr(msg,1,120) AS msg, ram, doing, substr(sig,1,160) AS sig FROM app_errors ORDER BY ts DESC LIMIT 20"
+
       - name: Probar que responde
         env:
           URL: ${{ steps.deploy.outputs.deployment-url }}
@@ -116,6 +125,7 @@ jobs:
           if grep -q '"ok":true' /tmp/ai7.json && grep -q '"heard":true' /tmp/ai7.json; then echo "::notice::Con audio: $(head -c 250 /tmp/ai7.json)"
           else echo "::warning::Con audio no respondió: $(head -c 300 /tmp/ai7.json)"; fi
           # Intro exacta (TheIntroDB): Los Simpson (TMDB 456) T4E1
+          curl -sS -o /dev/null -w "%{http_code}" -X POST "$U/v1/errors" -H 'content-type: application/json' -d '{"items":[]}' | grep -q 400 || { echo "::error::/v1/errors no valida"; exit 1; }
           curl -sS "$U/v1/segments?tmdb=456&s=4&e=1&dur=1377000" | tee /tmp/seg.json; echo
           grep -q '"found"' /tmp/seg.json || { echo "::error::/v1/segments no responde"; exit 1; }
           # Logos de canales: responde (aunque la tabla esté vacía)
