@@ -67,6 +67,16 @@ object Reminders {
         }
     }
 
+    /** Pone el aviso si no estaba (para las alertas de "Lo mejor de hoy"). Devuelve true si es nuevo. Igual que Android. */
+    fun ensure(acc: Account, ch: Channel, p: EpgItem): Boolean {
+        val now = System.currentTimeMillis()
+        val list = all().filter { it.end > now }
+        val r = Reminder(acc.key, ch.id, ch.name, ch.logo, ch.categoryId, p.cleanTitle, p.start, p.end)
+        if (list.any { it.key == r.key }) return false
+        save(list + r)
+        return true
+    }
+
     fun remove(r: Reminder) = save(all().filter { it.key != r.key })
 
     /**
