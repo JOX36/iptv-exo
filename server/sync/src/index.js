@@ -108,7 +108,8 @@ async function sync(req, env) {
     const data = deleted ? null : (c.data == null ? null : String(c.data));
     if (!LISTS.has(list) || !item || item.length > 100 || ts <= 0 || ts > now + 86400000) continue;
     // "vault": servidores cifrados en el equipo (el servidor nunca ve las contraseñas)
-    if (data && data.length > (list === "vault" ? 16000 : 4000)) continue;
+    // vault: servidores cifrados · profile: puede llevar la foto del perfil (~10 KB)
+    if (data && data.length > (list === "vault" || list === "profile" ? 16000 : 4000)) continue;
     stmts.push(env.DB.prepare(
       `INSERT INTO items (acc, profile, list, item, data, ts, deleted, seq) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
        ON CONFLICT (acc, profile, list, item) DO UPDATE SET
