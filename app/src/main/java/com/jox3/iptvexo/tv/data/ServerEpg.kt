@@ -45,6 +45,7 @@ object ServerEpg {
      */
     fun ensure(ctx: Context, api: XtreamApi, ids: () -> Set<String>, onReady: () -> Unit) {
         val acc = api.account
+        if (M3uLists.isList(acc)) return   // lista .m3u: no hay servidor que dé la guía
         if (data.containsKey(acc.key) || !loading.add(acc.key)) return
         if (System.currentTimeMillis() - (failedAt[acc.key] ?: 0L) < 30 * 60_000) { loading.remove(acc.key); return }
         val app = ctx.applicationContext

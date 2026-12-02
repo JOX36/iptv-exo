@@ -113,6 +113,20 @@ class RemoteAddServer(private val onReceived: (List<Account>) -> Unit) {
                         onReceived(accs)
                         send(200, "application/json", """{"ok":true,"msg":"Enviado al TV. Mira la pantalla: la app entra sola con tu cuenta."}""")
                     }
+                    // Archivo .m3u elegido en el celular (súper lista de JOX3 Verifier)
+                    method == "POST" && route == "/m3u" -> {
+                        if (query["k"] != key) { send(403, "application/json", """{"ok":false,"msg":"Código vencido: vuelve a escanear el QR del TV"}"""); return }
+                        val len = (headers["content-length"] ?: "0").toIntOrNull() ?: 0
+                        if (len <= 0 || len > 25 * 1024 * 1024) { send(400, "application/json", """{"ok":false,"msg":"El archivo está vacío o es muy grande (más de 25 MB)"}"""); return }
+                        s.soTimeout = 60_000
+                        val text = String(readN(input, len), Charsets.UTF_8).removePrefix("\uFEFF")
+                        val name = (query["n"] ?: "").substringBeforeLast('.').replace(Regex("_\\d{4}-\\d{2}-\\d{2}$"), "").replace('_', ' ').trim()
+                        val acc = M3uLists.save(name.ifBlank { "Mi lista" }, text)
+                        if (acc == null) { send(400, "application/json", """{"ok":false,"msg":"Ese archivo no tiene canales de una lista .m3u"}"""); return }
+                        onReceived(listOf(acc))
+                        val (n, g) = M3uLists.preview(text) ?: (0 to 0)
+                        send(200, "application/json", """{"ok":true,"msg":"Lista enviada al TV: $n canales en $g categorías."}""")
+                    }
                     else -> send(404, "text/plain", "No encontrado")
                 }
             } catch (e: Exception) { }
@@ -153,12 +167,22 @@ class RemoteAddServer(private val onReceived: (List<Account>) -> Unit) {
 <label for="host">Servidor</label><input id="host" name="host" placeholder="http://servidor:8080" autocapitalize="off">
 <label for="user">Usuario</label><input id="user" name="user" autocapitalize="off">
 <label for="pass">Contraseña</label><input id="pass" name="pass" autocapitalize="off"></details>
-<button type="submit">Enviar al TV</button></form><div id="m" class="msg"></div>
+<button type="submit">Enviar al TV</button></form>
+<label for="file" style="margin-top:26px">O envía un archivo .m3u (por ejemplo, tu súper lista de JOX3 Verifier)</label>
+<input type="file" id="file" accept=".m3u,.m3u8,audio/x-mpegurl,text/plain,*/*">
+<button type="button" id="up">Enviar archivo al TV</button>
+<div id="m" class="msg"></div>
 <script>
 document.getElementById('f').onsubmit=async e=>{e.preventDefault();const m=document.getElementById('m'),b=e.target.querySelector('button');b.disabled=true;b.textContent='Enviando…';
 try{const r=await fetch('/add',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(new FormData(e.target)).toString()});const j=await r.json();m.className='msg '+(j.ok?'ok':'err');m.textContent=j.msg;if(j.ok){e.target.reset();}}
 catch(x){m.className='msg err';m.textContent='No se pudo enviar. Revisa que el celular esté en la misma red WiFi que el TV.';}
 b.disabled=false;b.textContent='Enviar al TV';};
+document.getElementById('up').onclick=async()=>{const f=document.getElementById('file').files[0],m=document.getElementById('m'),b=document.getElementById('up');
+if(!f){m.className='msg err';m.textContent='Primero elige el archivo .m3u';return;}
+b.disabled=true;b.textContent='Enviando…';
+try{const r=await fetch('/m3u?k=$k&n='+encodeURIComponent(f.name),{method:'POST',headers:{'Content-Type':'text/plain'},body:await f.text()});const j=await r.json();m.className='msg '+(j.ok?'ok':'err');m.textContent=j.msg;}
+catch(x){m.className='msg err';m.textContent='No se pudo enviar. Revisa que el celular esté en la misma red WiFi que el TV.';}
+b.disabled=false;b.textContent='Enviar archivo al TV';};
 </script>"""
         val content = if (form) formHtml else "<div class='msg err'>" + error + "</div>"
         return """<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

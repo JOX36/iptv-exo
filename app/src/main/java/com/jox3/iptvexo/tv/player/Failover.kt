@@ -3,6 +3,7 @@ package com.jox3.iptvexo.tv.player
 import android.content.Context
 import com.jox3.iptvexo.tv.data.Account
 import com.jox3.iptvexo.tv.data.AccountStore
+import com.jox3.iptvexo.tv.data.M3uLists
 import com.jox3.iptvexo.tv.data.Channel
 import com.jox3.iptvexo.tv.data.ServerHub
 import com.jox3.iptvexo.tv.data.TvRepo
@@ -101,6 +102,14 @@ object Failover {
         val id = identity(ch.name)
         if (id.length < 2) return@withContext emptyList()
         val me = repo.api.account
+        // Lista .m3u (súper lista): primero las otras opciones de ese mismo canal, en el
+        // orden en que las dejó JOX3 Verifier (la mejor primero)
+        val opts = if (!M3uLists.isList(me)) emptyList() else {
+            val base = ch.id.substringBefore('~')
+            (1..M3uLists.options(me, base)).map { n -> Alt(me, if (n == 1) base else "$base~$n", ch.name, "Opción $n") }
+                .filter { it.key !in skip && it.id != ch.id }
+        }
+        if (opts.isNotEmpty()) return@withContext opts
         val accounts = listOf(me) + AccountStore(ctx).shown().filter { it.key != me.key }
         val out = ArrayList<Alt>()
         val lists = accounts.sortedBy { a ->

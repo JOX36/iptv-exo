@@ -101,7 +101,10 @@ class XtreamApi(val account: Account) {
         return "$host/timeshift/${account.user}/${account.pass}/$minutes/${f.format(java.util.Date(startMs))}/$id.ts"
     }
 
-    fun liveUrl(id: String) = "$host/live/${account.user}/${account.pass}/$id.m3u8"
+    /** Lista .m3u importada (no hay servidor Xtream detrás: todo sale del archivo). */
+    private val isM3u = M3uLists.isList(account)
+
+    fun liveUrl(id: String) = if (isM3u) M3uLists.url(account, id) else "$host/live/${account.user}/${account.pass}/$id.m3u8"
     /** Guía completa del servidor (XMLTV: todos los canales, varios días). */
     fun xmltvUrl() = "$host/xmltv.php?username=${enc(account.user)}&password=${enc(account.pass)}"
 
@@ -110,6 +113,10 @@ class XtreamApi(val account: Account) {
 
     // ── Cuenta ──
     suspend fun serverInfo(): ServerInfo = withContext(Dispatchers.Default) {
+        if (isM3u) {
+            if (M3uLists.parsed(account).entries.isEmpty()) throw java.io.IOException("La lista no tiene canales")
+            return@withContext ServerInfo("Active", null, "", "")
+        }
         val json = JSONObject(get(apiUrl(null)))
         val u = json.optJSONObject("user_info") ?: throw IOException("Respuesta no válida del servidor")
         if (u.optInt("auth", 1) == 0) throw IOException("Usuario o contraseña incorrectos")
@@ -125,6 +132,9 @@ class XtreamApi(val account: Account) {
 
     // ── Catálogo ──
     suspend fun categories(section: Section): List<Category> = withContext(Dispatchers.Default) {
+        if (isM3u) return@withContext if (section != Section.LIVE) emptyList()
+            else M3uLists.parsed(account).groups.map { g -> Category(M3uLists.groupId(g), Names.category(g), g) }
+                .also { list -> list.forEach { liveCatNames[it.id] = it.raw } }
         val arr = array(apiUrl(section.apiCategories))
         return@withContext (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
@@ -133,6 +143,12 @@ class XtreamApi(val account: Account) {
     }
 
     suspend fun channels(categoryId: String? = null): List<Channel> {
+        if (isM3u) return withContext(Dispatchers.Default) {
+            val list = M3uLists.parsed(account).entries.mapIndexed { i, (id, e) ->
+                Channel(id, Names.channel(e.name), e.logo, M3uLists.groupId(e.group), i + 1, epgId = e.epg)
+            }.filter { categoryId == null || it.categoryId == categoryId }
+            ChannelLogos.fill(list)
+        }
         val extra = if (categoryId != null) "&category_id=${enc(categoryId)}" else ""
         return streamList(apiUrl("get_live_streams", extra), CH_KEYS) { o, i ->
             val id = o["stream_id"].orEmpty().ifBlank { return@streamList null }
@@ -160,6 +176,7 @@ class XtreamApi(val account: Account) {
     }
 
     suspend fun movies(categoryId: String? = null): List<Movie> {
+        if (isM3u) return emptyList()
         val extra = if (categoryId != null) "&category_id=${enc(categoryId)}" else ""
         return streamList(apiUrl("get_vod_streams", extra), MOVIE_KEYS) { o, _ ->
             val id = o["stream_id"].orEmpty().ifBlank { return@streamList null }
@@ -176,6 +193,7 @@ class XtreamApi(val account: Account) {
     }
 
     suspend fun series(categoryId: String? = null): List<Series> {
+        if (isM3u) return emptyList()
         val extra = if (categoryId != null) "&category_id=${enc(categoryId)}" else ""
         return streamList(apiUrl("get_series", extra), SERIES_KEYS) { o, _ ->
             val id = o["series_id"].orEmpty().ifBlank { return@streamList null }
@@ -257,6 +275,7 @@ class XtreamApi(val account: Account) {
 
     /** Guía corta de un canal: el programa actual y los siguientes. */
     suspend fun shortEpg(streamId: String, limit: Int = 4): List<EpgItem> = withContext(Dispatchers.Default) {
+        if (isM3u) return@withContext emptyList()   // la guía sale de internet por el tvg-id
         val json = JSONObject(get(apiUrl("get_short_epg", "&stream_id=${enc(streamId)}&limit=$limit")))
         val list = json.optJSONArray("epg_listings") ?: return@withContext emptyList()
         return@withContext (0 until list.length()).mapNotNull { i ->
