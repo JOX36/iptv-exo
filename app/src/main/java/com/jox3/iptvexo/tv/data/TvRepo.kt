@@ -40,6 +40,12 @@ class TvRepo(private val context: android.content.Context, val api: XtreamApi, v
      * (Si se ocultaron todas, se muestran todas.)
      */
     suspend fun shownCategories(s: Section): List<Category> {
+        // Perfil infantil: solo las categorías para niños (aunque queden pocas o ninguna)
+        if (Kids.on()) return organized(s).filter { Kids.allowed(it) }
+        return organized(s)
+    }
+
+    private suspend fun organized(s: Section): List<Category> {
         val all = categories(s)
         val p = library.catPrefs(s)
         if (p.hidden.isEmpty() && p.order.isEmpty() && p.names.isEmpty()) return all
@@ -423,14 +429,27 @@ class TvRepo(private val context: android.content.Context, val api: XtreamApi, v
     }
 
     /** Películas recientes de la cuenta (para el inicio). */
+    /**
+     * Catálogo para buscar según el perfil: el infantil solo ve lo de sus categorías.
+     */
+    suspend fun profileIndex(): Index {
+        val idx = searchIndex()
+        if (!Kids.on()) return idx
+        val live = categories(Section.LIVE).filter { Kids.allowed(it) }.map { it.id }.toSet()
+        val vod = categories(Section.VOD).filter { Kids.allowed(it) }.map { it.id }.toSet()
+        val ser = categories(Section.SERIES).filter { Kids.allowed(it) }.map { it.id }.toSet()
+        return Index(idx.channels.filter { it.categoryId in live }, idx.movies.filter { it.categoryId in vod },
+            idx.series.filter { it.categoryId in ser })
+    }
+
     suspend fun latestMovies(limit: Int = 24): List<Movie> {
-        val cats = categories(Section.VOD)
+        val cats = if (Kids.on()) shownCategories(Section.VOD) else categories(Section.VOD)
         val first = cats.firstOrNull() ?: return emptyList()
         return movies(first.id).sortedByDescending { it.added }.take(limit)
     }
 
     suspend fun latestSeries(limit: Int = 24): List<Series> {
-        val cats = categories(Section.SERIES)
+        val cats = if (Kids.on()) shownCategories(Section.SERIES) else categories(Section.SERIES)
         val first = cats.firstOrNull() ?: return emptyList()
         return series(first.id).sortedByDescending { it.updated }.take(limit)
     }

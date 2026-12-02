@@ -127,7 +127,7 @@ object ServerHub {
 
     // ── Preferencias ──
     private const val PREFS = "servers"
-    fun searchAllEnabled(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("search_all", true)
+    fun searchAllEnabled(ctx: Context) = !Kids.on() && ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("search_all", true)
     fun setSearchAll(ctx: Context, on: Boolean) =
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("search_all", on).apply()
 

@@ -73,7 +73,7 @@ fun SearchScreen(repo: TvRepo, nav: Nav, host: TvHost, account: Account, account
     val others = remember(accounts, account) { accounts.filter { it.key != account.key } }
     LaunchedEffect(multi) { if (multi) ServerHub.ensureIndexes(ctx, others) }
     val indexVersion by ServerHub.indexVersion
-    val index by produceState<TvRepo.Index?>(null) { value = repo.searchIndex() }
+    val index by produceState<TvRepo.Index?>(null) { value = repo.profileIndex() }
     val outcome by produceState<com.jox3.iptvexo.tv.data.SmartSearch.Outcome?>(null, query, index, only, indexVersion) {
         val idx = index ?: return@produceState
         val q = TvRepo.normalize(query.trim())

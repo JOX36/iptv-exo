@@ -25,6 +25,8 @@ data class Profile(
     val vaultCount: Int = 0,
     /** Foto propia (JPEG pequeño en base64, "" = usa el emoji). Viaja con el perfil a otros equipos. */
     val photo: String = "",
+    /** Perfil infantil: solo categorías para niños. */
+    val kids: Boolean = false,
 ) {
     val hasPin get() = pinHash.isNotEmpty()
     val isMain get() = id == Profiles.MAIN
@@ -218,18 +220,18 @@ class ProfileStore(context: Context, val account: Account) {
     fun byId(id: String) = all[id]?.takeIf { !it.deleted }
     val canAdd get() = list.size < Profiles.MAX
 
-    fun add(name: String, emoji: String, color: Long, pin: String?, photo: String = ""): Profile {
+    fun add(name: String, emoji: String, color: Long, pin: String?, photo: String = "", kids: Boolean = false): Profile {
         val now = System.currentTimeMillis()
         val id = "p" + java.lang.Long.toHexString(now) + (100..999).random()
         val p = Profile(id, name.trim().ifBlank { "Perfil" }, emoji, color,
-            pinHash = pin?.let { hashPin(id, it) }.orEmpty(), created = now, ts = now, photo = photo)
+            pinHash = pin?.let { hashPin(id, it) }.orEmpty(), created = now, ts = now, photo = photo, kids = kids)
         put(p, dirty = true); refresh()
         return p
     }
 
-    fun update(p: Profile, name: String, emoji: String, color: Long, pinHash: String, photo: String = p.photo) {
+    fun update(p: Profile, name: String, emoji: String, color: Long, pinHash: String, photo: String = p.photo, kids: Boolean = p.kids) {
         val cur = all[p.id] ?: p
-        put(cur.copy(name = name.trim().ifBlank { cur.name }, emoji = emoji, color = color, pinHash = pinHash, photo = photo,
+        put(cur.copy(name = name.trim().ifBlank { cur.name }, emoji = emoji, color = color, pinHash = pinHash, photo = photo, kids = kids,
             ts = System.currentTimeMillis()), dirty = true)
         refresh()
     }
@@ -344,12 +346,14 @@ class ProfileStore(context: Context, val account: Account) {
         .put("color", p.color).put("pin", p.pinHash).put("created", p.created).put("ts", p.ts).put("deleted", p.deleted)
         .put("vault", p.vaultId).put("vaultN", p.vaultCount)
         .apply { if (p.photo.isNotEmpty()) put("photo", p.photo) }
+        .apply { if (p.kids) put("kids", true) }
 
     private fun fromJson(o: JSONObject) = Profile(
         id = o.optString("id"), name = o.optString("name").take(20), emoji = o.optString("emoji").ifBlank { "😎" }.take(8),
         color = o.optLong("color", Profiles.COLORS[4]), pinHash = o.optString("pin"),
         created = o.optLong("created"), ts = o.optLong("ts"), deleted = o.optBoolean("deleted"),
         vaultId = o.optString("vault").filter { it in "0123456789abcdef" }.take(64), vaultCount = o.optInt("vaultN"),
+        kids = o.optBoolean("kids"),
         photo = o.optString("photo").takeIf { it.length <= 15_000 && it.all { c -> c.isLetterOrDigit() || c == '+' || c == '/' || c == '=' } }.orEmpty(),
     )
 
