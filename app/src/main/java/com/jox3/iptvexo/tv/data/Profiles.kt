@@ -167,7 +167,16 @@ class ProfileStore(context: Context, val account: Account) {
         }
         mergeFromDevice()
         refresh()
+        // Una vez: volver a bajar los perfiles de la nube. Los equipos con una versión anterior
+        // guardaron el perfil SIN la foto (con la misma fecha) y nunca la volvían a pedir.
+        if (!prefs.getBoolean("$ns.resyncPhoto", false)) {
+            prefs.edit().putLong("$ns.cursor", 0L).putBoolean("$ns.resyncPhoto", true).apply()
+        }
     }
+
+    /** [r] es más nuevo que [local] (o es el mismo cambio, pero trae la foto que aquí falta). */
+    private fun newer(local: Profile?, r: Profile): Boolean =
+        local == null || local.ts < r.ts || (local.ts == r.ts && local.photo.isEmpty() && r.photo.isNotEmpty())
 
     /**
      * Una sola lista de perfiles para todos los servidores del equipo: lo que se creó,
@@ -183,13 +192,13 @@ class ProfileStore(context: Context, val account: Account) {
                 o.keys().forEach { id ->
                     val p = o.optJSONObject(id)?.let(::fromJson) ?: return@forEach
                     if (p.id != id) return@forEach
-                    if ((best[id]?.ts ?: -1L) < p.ts) best[id] = p
+                    if (newer(best[id], p)) best[id] = p
                 }
             }
         }
         best.values.forEach { p ->
             val local = all[p.id]
-            if (local != null && local.ts >= p.ts) return@forEach
+            if (!newer(local, p)) return@forEach
             if (p.deleted) {
                 if (local != null && !local.deleted) { put(p, dirty = true); wipeLibrary(app, account.key, p.id) }
             } else put(p, dirty = true)
@@ -292,7 +301,7 @@ class ProfileStore(context: Context, val account: Account) {
     /** Usa en este servidor el perfil que se eligió con otro (lo crea aquí si aún no existe). */
     fun adopt(p: Profile): Profile {
         val local = all[p.id]
-        if (local == null || local.deleted || local.ts < p.ts) { put(p.copy(deleted = false), dirty = true); refresh() }
+        if (local == null || local.deleted || newer(local, p)) { put(p.copy(deleted = false), dirty = true); refresh() }
         return byId(p.id) ?: p
     }
 
@@ -327,6 +336,20 @@ class ProfileStore(context: Context, val account: Account) {
             val id = r.optString("item").removePrefix("p:")
             val ts = r.optLong("ts")
             val local = all[id]
+            if (local != null && local.ts == ts && !local.deleted && !r.optBoolean("deleted")) {
+                val remote = runCatching { fromJson(JSONObject(r.optString("data"))) }.getOrNull()
+                when {
+                    // Mismo cambio, pero aquí faltaba la foto: se toma la de la nube
+                    remote != null && remote.id == id && local.photo.isEmpty() && remote.photo.isNotEmpty() -> {
+                        all[id] = local.copy(photo = remote.photo); changed = true
+                    }
+                    // En la nube quedó sin foto (lo subió un equipo con una versión vieja): se vuelve a subir
+                    remote != null && local.photo.isNotEmpty() && remote.photo.isEmpty() -> {
+                        put(local.copy(ts = System.currentTimeMillis()), dirty = true); changed = true
+                    }
+                }
+                return@forEach
+            }
             if (local != null && local.ts >= ts) return@forEach
             if (r.optBoolean("deleted")) {
                 if (local != null && !local.deleted) {
