@@ -146,6 +146,15 @@ object Stability {
     fun failed(ctx: Context, acc: Account, id: String) =
         update(ctx, acc, id) { it.copy(starts = it.starts + 1, fails = it.fails + 1) }
 
+    /** Pegadas por cada vez que se abrió (lo de este equipo y lo de los demás). */
+    fun stallsPerStart(ctx: Context, acc: Account, id: String): Float {
+        val mine = read(ctx, acc, id)
+        val g = others(acc, id)
+        val starts = (mine?.ok ?: 0) + (g?.ok ?: 0)
+        val stalls = (mine?.stalls ?: 0) + (g?.stalls ?: 0)
+        return if (starts < 2) 0f else stalls.toFloat() / starts
+    }
+
     /** Se pegó (volvió a cargar) mientras se veía. */
     fun stalled(ctx: Context, acc: Account, id: String) =
         update(ctx, acc, id) { it.copy(stalls = it.stalls + 1) }

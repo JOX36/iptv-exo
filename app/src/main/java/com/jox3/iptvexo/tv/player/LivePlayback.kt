@@ -256,6 +256,9 @@ class LivePlayback(private val context: Context, private val repo: TvRepo) {
         buildPlayer()
     }
 
+    /** Colchón que crece cuando el canal se pega (ver [LiveCushion]). */
+    private val cushion = LiveCushion(DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 50_000, 1_500, 3_000).build())
+
     private fun buildPlayer(): ExoPlayer = ExoPlayer.Builder(context)
         .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(NetClient.player())))
         .setRenderersFactory(
@@ -268,8 +271,8 @@ class LivePlayback(private val context: Context, private val repo: TvRepo) {
                 )
                 .setEnableDecoderFallback(true)
         )
-        // Arranque rápido (1,5 s) y colchón amplio contra cortes
-        .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 50_000, 1_500, 3_000).build())
+        // Arranque rápido (1,5 s) y colchón amplio contra cortes; si el canal se pega, se agranda solo
+        .setLoadControl(cushion)
         .setAudioAttributes(
             AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
             /* handleAudioFocus = */ true,
@@ -393,6 +396,7 @@ class LivePlayback(private val context: Context, private val repo: TvRepo) {
         srcId = b?.id ?: ch.id
         srcT0 = android.os.SystemClock.elapsedRealtime()
         srcReady = false
+        cushion.reset(Stability.stallsPerStart(context, srcAcc!!, srcId))
         playingUrl = url
         playingMime = mime
         quality = ""
@@ -452,8 +456,12 @@ class LivePlayback(private val context: Context, private val repo: TvRepo) {
                 }
                 Player.STATE_BUFFERING -> {
                     // Se pegó después de haber arrancado: cuenta para el puntaje
-                    if (srcReady && status == null) srcAcc?.let { Stability.stalled(context, it, srcId) }
-                    if (status == null) status = "Cargando…"
+                    if (srcReady && status == null) {
+                        srcAcc?.let { Stability.stalled(context, it, srcId) }
+                        cushion.stalled()
+                    }
+                    if (status == null) status = if (srcReady && cushion.cushionSec >= 6)
+                        "Señal inestable: guardando ${cushion.cushionSec} s para que no se corte…" else "Cargando…"
                     main.removeCallbacks(stallRunnable)
                     if (Failover.enabled(context)) main.postDelayed(stallRunnable, 12_000)
                 }
