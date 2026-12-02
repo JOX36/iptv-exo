@@ -113,7 +113,8 @@ object Vault {
         val keys = derive(code)
         val now = System.currentTimeMillis()
         val arr = JSONArray()
-        servers.forEach { arr.put(JSONObject().put("host", it.host).put("user", it.user).put("pass", it.pass)) }
+        // Las listas .m3u se quedan en el equipo (el archivo no viaja)
+        servers.filter { !M3uLists.isList(it) }.forEach { arr.put(JSONObject().put("host", it.host).put("user", it.user).put("pass", it.pass)) }
         val rm = JSONObject()
         prune(removed).forEach { (k, t) -> rm.put(k, t) }
         val data = encrypt(keys, JSONObject().put("v", 1).put("servers", arr).put("updated", now).put("profile", profileId)

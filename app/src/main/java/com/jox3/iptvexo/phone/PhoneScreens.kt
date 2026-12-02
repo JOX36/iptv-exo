@@ -956,6 +956,16 @@ fun PhoneLogin(accounts: AccountStore, onLogin: (Account) -> Unit, onCancel: (()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    // Lista .m3u desde un archivo (por ejemplo, la súper lista de JOX3 Verifier)
+    val pickM3u = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) { busy = true; error = ""; scope.launch {
+            val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.jox3.iptvexo.tv.data.M3uLists.importUri(ctx, uri) }
+            busy = false
+            r.onSuccess { onLogin(it) }.onFailure { error = it.message ?: "No se pudo leer el archivo" }
+        } }
+    }
     fun submit() {
         if (busy) return
         val acc = XtreamApi.parseLogin(host, user, pass)
@@ -1005,8 +1015,15 @@ fun PhoneLogin(accounts: AccountStore, onLogin: (Account) -> Unit, onCancel: (()
                     .clickable { withCode = true }.padding(vertical = 14.dp),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
+        item {
+            Text("📂 Importar lista .m3u (archivo)", style = PType.Label, color = Jx.Accent,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Jx.Surface)
+                    .clickable { runCatching { pickM3u.launch(arrayOf("*/*")) }.onFailure { error = "Este equipo no tiene para elegir archivos" } }
+                    .padding(vertical = 14.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
         if (error.isNotEmpty()) item { Text(error, style = PType.Small, color = Jx.Live) }
-        item { Text("Puedes pegar en Servidor el enlace completo de tu lista (get.php?username=…).", style = PType.Small, color = Jx.Faint) }
+        item { Text("Puedes pegar en Servidor el enlace completo de tu lista (get.php?username=…), o importar el archivo .m3u de tu súper lista.", style = PType.Small, color = Jx.Faint) }
         if (saved.isNotEmpty()) {
             item { Text("CUENTAS GUARDADAS", style = PType.Eyebrow, color = Jx.Muted, modifier = Modifier.padding(top = 14.dp)) }
             items(saved, key = { it.key }) { acc ->

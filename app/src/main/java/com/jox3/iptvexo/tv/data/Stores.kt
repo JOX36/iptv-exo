@@ -64,6 +64,7 @@ class AccountStore(context: Context) {
     fun delete(acc: Account) {
         remove(acc)
         Vault.markRemoved(app, acc.key)   // que el respaldo con código JOX3 no la vuelva a traer
+        M3uLists.delete(acc)              // si era una lista .m3u importada, se borra el archivo
         ServerHub.forget(acc)
         ProfileStore.wipeAccount(app, acc)
         ServerAccess.forget(app, acc.key)

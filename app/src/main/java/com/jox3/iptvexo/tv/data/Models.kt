@@ -9,7 +9,8 @@ data class Account(
     val key: String get() = "$host|$user"
     /** Nombre corto para mostrar: el dominio del servidor. */
     val label: String
-        get() = host.removePrefix("http://").removePrefix("https://").substringBefore('/').substringBefore(':')
+        get() = if (host.startsWith("m3u://")) user   // lista .m3u importada: su nombre
+        else host.removePrefix("http://").removePrefix("https://").substringBefore('/').substringBefore(':')
 }
 
 enum class Section(val apiCategories: String) {

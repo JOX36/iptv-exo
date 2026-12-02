@@ -59,7 +59,7 @@ fun LoginScreen(accounts: AccountStore, onLogin: (Account) -> Unit) {
     if (withCode) { VaultCodeLogin(tv = true, onLogin = onLogin, onCancel = { withCode = false }); return }
     var saved by remember { mutableStateOf(accounts.shown()) }
     var deleting by remember { mutableStateOf<String?>(null) }   // cuenta esperando confirmación
-    val last = saved.firstOrNull()
+    val last = saved.firstOrNull { !com.jox3.iptvexo.tv.data.M3uLists.isList(it) }
     var host by remember { mutableStateOf(last?.host.orEmpty()) }
     var user by remember { mutableStateOf(last?.user.orEmpty()) }
     var pass by remember { mutableStateOf(last?.pass.orEmpty()) }
@@ -67,6 +67,16 @@ fun LoginScreen(accounts: AccountStore, onLogin: (Account) -> Unit) {
     var error by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val firstReq = remember { FocusRequester() }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    // Lista .m3u desde un archivo (USB o carpeta del TV Box)
+    val pickM3u = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) { busy = true; error = ""; scope.launch {
+            val r = kotlinx.coroutines.withContext(Dispatchers.IO) { com.jox3.iptvexo.tv.data.M3uLists.importUri(ctx, uri) }
+            busy = false
+            r.onSuccess { onLogin(it) }.onFailure { error = it.message ?: "No se pudo leer el archivo" }
+        } }
+    }
 
     // ── Agregar desde el celular (QR) ──
     var qrUrl by remember { mutableStateOf<String?>(null) }   // null = preparando, "" = sin red local
@@ -130,6 +140,12 @@ fun LoginScreen(accounts: AccountStore, onLogin: (Account) -> Unit) {
                 style = Type.Small, color = Jx.TextSoft)
             Spacer(Modifier.height(6.dp))
             ActionButton("Tengo un código JOX3", { withCode = true }, Modifier.fillMaxWidth())
+            Spacer(Modifier.height(6.dp))
+            ActionButton("Importar lista .m3u (archivo)", {
+                runCatching { pickM3u.launch(arrayOf("*/*")) }.onFailure {
+                    error = "Este TV no tiene para elegir archivos. Envíala desde el celular con el código QR de \"Agregar servidor\"."
+                }
+            }, Modifier.fillMaxWidth())
             if (error.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
                 Text(error, style = Type.Label, color = Jx.Live)
