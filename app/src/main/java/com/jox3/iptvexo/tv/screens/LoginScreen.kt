@@ -4,6 +4,8 @@ import android.os.Handler
 import android.os.Looper
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.Color
@@ -112,6 +114,8 @@ fun LoginScreen(accounts: AccountStore, onLogin: (Account) -> Unit) {
     LaunchedEffect(received) {
         val a = received.firstOrNull() ?: return@LaunchedEffect
         received.drop(1).reversed().forEach { accounts.use(it) }   // las demás quedan guardadas
+        // Lista .m3u enviada desde el celular: ya está guardada, se entra directo
+        if (com.jox3.iptvexo.tv.data.M3uLists.isList(a)) { onLogin(a); return@LaunchedEffect }
         host = a.host; user = a.user; pass = a.pass
         error = ""
         submit()
@@ -121,7 +125,7 @@ fun LoginScreen(accounts: AccountStore, onLogin: (Account) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(64.dp)) {
 
         // ── Formulario ──
-        Column(Modifier.width(380.dp).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
+        Column(Modifier.width(380.dp).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
             Text("JOX3 TV", style = Type.Hero, color = Jx.Accent)
             Text("Live · Películas · Series", style = Type.Body, color = Jx.Muted)
             Spacer(Modifier.height(28.dp))
@@ -140,12 +144,6 @@ fun LoginScreen(accounts: AccountStore, onLogin: (Account) -> Unit) {
                 style = Type.Small, color = Jx.TextSoft)
             Spacer(Modifier.height(6.dp))
             ActionButton("Tengo un código JOX3", { withCode = true }, Modifier.fillMaxWidth())
-            Spacer(Modifier.height(6.dp))
-            ActionButton("Importar lista .m3u (archivo)", {
-                runCatching { pickM3u.launch(arrayOf("*/*")) }.onFailure {
-                    error = "Este TV no tiene para elegir archivos. Envíala desde el celular con el código QR de \"Agregar servidor\"."
-                }
-            }, Modifier.fillMaxWidth())
             if (error.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
                 Text(error, style = Type.Label, color = Jx.Live)
@@ -196,6 +194,13 @@ fun LoginScreen(accounts: AccountStore, onLogin: (Account) -> Unit) {
                 }
                 Spacer(Modifier.height(24.dp))
             }
+            // Lista .m3u: desde un archivo del TV Box (USB/carpetas) o enviada desde el celular con el QR
+            ActionButton("📂 Importar lista .m3u (archivo)", {
+                runCatching { pickM3u.launch(arrayOf("*/*")) }.onFailure {
+                    error = "Este TV no tiene para elegir archivos. Envíala desde el celular: escanea el código QR y usa \"Enviar archivo al TV\"."
+                }
+            }, Modifier.fillMaxWidth())
+            Spacer(Modifier.height(14.dp))
             PhoneQrCard(qrUrl, qr)
         }
     }
@@ -223,7 +228,7 @@ private fun PhoneQrCard(url: String?, qr: ImageBitmap?) {
             } else {
                 Text("1. Conecta el celular al mismo WiFi del TV", style = Type.Small, color = Jx.Muted)
                 Text("2. Escanea este código con la cámara", style = Type.Small, color = Jx.Muted)
-                Text("3. Pega el enlace de tu lista y pulsa Enviar", style = Type.Small, color = Jx.Muted)
+                Text("3. Pega el enlace de tu lista o elige tu archivo .m3u y pulsa Enviar", style = Type.Small, color = Jx.Muted)
                 if (!url.isNullOrEmpty()) Text(url.substringBefore("/?"), style = Type.Small, color = Jx.Faint)
             }
         }
