@@ -105,6 +105,31 @@ class LivePlayback(private val context: Context, private val repo: TvRepo) {
     // Se queda cargando más de 12 s (canal pegado): se busca otra señal
     private val stallRunnable = Runnable { if (status != null && current != null) failover("se quedó cargando") }
 
+    /**
+     * Canales 24/7: al pasar de un capítulo al siguiente, el servidor "reinicia el reloj" del
+     * video (o cambia el formato). El reproductor se queda esperando un momento que no llega
+     * y el canal se queda cargando hasta que la persona lo recarga. Si se pega después de haber
+     * estado viéndose, a los 5 s se vuelve a abrir la MISMA señal sola (lo mismo que hacer
+     * "Recargar"); si tampoco arranca, sigue el respaldo de siempre.
+     */
+    private var lastSoftReload = 0L
+    private val reloadRunnable = Runnable {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (status != null && current != null && !paused && playingUrl.isNotEmpty() && now - lastSoftReload > 20_000) {
+            lastSoftReload = now
+            status = "Retomando el canal…"
+            start(playingUrl, playingMime)
+        }
+    }
+
+    /**
+     * Pantalla encendida mientras se ve O mientras se intenta seguir viendo. Antes solo se
+     * mantenía encendida reproduciendo: si el canal se quedaba cargando, el celular se
+     * bloqueaba solo.
+     */
+    val keepAwake: Boolean get() = playingNow || (current != null && status != null && !gaveUp)
+    private var gaveUp by mutableStateOf(false)
+
     // Medición para el puntaje de estabilidad (Stability)
     private var srcAcc: com.jox3.iptvexo.tv.data.Account? = null
     private var srcId = ""
@@ -162,6 +187,7 @@ class LivePlayback(private val context: Context, private val repo: TvRepo) {
     /** Reproduce el canal (en la vista previa, o en pantalla completa si ya lo está). */
     fun play(ch: Channel, list: List<Channel>, groupName: String) {
         com.jox3.iptvexo.CrashReporter.crumb("En vivo: " + ch.name)
+        gaveUp = false
         beforePlay()
         channels = list
         group = groupName
@@ -208,13 +234,14 @@ class LivePlayback(private val context: Context, private val repo: TvRepo) {
 
     fun playIndex(i: Int) { channels.getOrNull(i)?.let { play(it, channels, group) } }
 
-    fun reload() { retries = 0; altStep = 0; tried.clear(); backup?.let { tried += it.key }; load() }
+    fun reload() { gaveUp = false; retries = 0; altStep = 0; tried.clear(); backup?.let { tried += it.key }; load() }
 
     fun stop() {
         // Cerrar sin que la app se caiga no es un arranque fallido de FFmpeg
         if (startingMarked) { startingMarked = false; PlayerSafety.startedOk(context) }
         main.removeCallbacks(retryRunnable)
         main.removeCallbacks(stallRunnable)
+        main.removeCallbacks(reloadRunnable)
         watchJob?.cancel()
         exo?.stop()
         exo?.clearMediaItems()
@@ -232,6 +259,7 @@ class LivePlayback(private val context: Context, private val repo: TvRepo) {
         paused = true
         main.removeCallbacks(retryRunnable)
         main.removeCallbacks(stallRunnable)
+        main.removeCallbacks(reloadRunnable)
         watchJob?.cancel()
         exo?.stop()
     }
@@ -420,6 +448,7 @@ class LivePlayback(private val context: Context, private val repo: TvRepo) {
         }
         if (retries >= MAX_RETRIES) {
             status = "No se pudo conectar con el canal. Pulsa Recargar para intentarlo de nuevo."
+            gaveUp = true
             return
         }
         retries++
@@ -432,9 +461,10 @@ class LivePlayback(private val context: Context, private val repo: TvRepo) {
         override fun onPlaybackStateChanged(state: Int) {
             when (state) {
                 Player.STATE_READY -> {
-                    status = null; retries = 0
+                    status = null; retries = 0; gaveUp = false
                     exhausted = false
                     main.removeCallbacks(stallRunnable)
+                    main.removeCallbacks(reloadRunnable)
                     startWatch()
                     srcAcc?.let { a ->
                         if (!srcReady) Stability.started(context, a, srcId, android.os.SystemClock.elapsedRealtime() - srcT0)
@@ -464,6 +494,9 @@ class LivePlayback(private val context: Context, private val repo: TvRepo) {
                         "Señal inestable: guardando ${cushion.cushionSec} s para que no se corte…" else "Cargando…"
                     main.removeCallbacks(stallRunnable)
                     if (Failover.enabled(context)) main.postDelayed(stallRunnable, 12_000)
+                    // Se pegó estando en marcha (típico al cambiar de capítulo en un 24/7)
+                    main.removeCallbacks(reloadRunnable)
+                    if (srcReady) main.postDelayed(reloadRunnable, 5_000)
                 }
                 // Un canal en vivo no "termina": el servidor cortó la transmisión
                 Player.STATE_ENDED -> scheduleRetry()
