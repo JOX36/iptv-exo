@@ -116,15 +116,22 @@ class RemoteAddServer(private val onReceived: (List<Account>) -> Unit) {
                     // Archivo .m3u elegido en el celular (súper lista de JOX3 Verifier)
                     method == "POST" && route == "/m3u" -> {
                         if (query["k"] != key) { send(403, "application/json", """{"ok":false,"msg":"Código vencido: vuelve a escanear el QR del TV"}"""); return }
-                        val len = (headers["content-length"] ?: "0").toIntOrNull() ?: 0
-                        if (len <= 0 || len > 25 * 1024 * 1024) { send(400, "application/json", """{"ok":false,"msg":"El archivo está vacío o es muy grande (más de 25 MB)"}"""); return }
-                        s.soTimeout = 60_000
-                        val text = String(readN(input, len), Charsets.UTF_8).removePrefix("\uFEFF")
+                        s.soTimeout = 120_000
+                        // El celular la manda comprimida (gzip) cuando puede: las súper listas pesan mucho
+                        val len = (headers["content-length"] ?: "").toIntOrNull() ?: -1
+                        val maxBody = 40 * 1024 * 1024
+                        if (len > maxBody) { send(400, "application/json", """{"ok":false,"msg":"El archivo es demasiado grande para enviarlo (${len / 1_048_576} MB)"}"""); return }
+                        val body = if (len >= 0) readN(input, len) else readAll(input, maxBody)
+                        val bytes = if (query["z"] == "1") runCatching {
+                            java.util.zip.GZIPInputStream(body.inputStream()).use { gz -> readAll(gz, 120 * 1024 * 1024) }
+                        }.getOrNull() ?: ByteArray(0) else body
+                        if (bytes.isEmpty()) { send(400, "application/json", """{"ok":false,"msg":"No llegó el archivo (recibido: ${body.size} bytes). Intenta de nuevo."}"""); return }
+                        val text = String(bytes, Charsets.UTF_8).removePrefix("\uFEFF")
                         val name = (query["n"] ?: "").substringBeforeLast('.').replace(Regex("_\\d{4}-\\d{2}-\\d{2}$"), "").replace('_', ' ').trim()
                         val acc = M3uLists.save(name.ifBlank { "Mi lista" }, text)
                         if (acc == null) { send(400, "application/json", """{"ok":false,"msg":"Ese archivo no tiene canales de una lista .m3u"}"""); return }
-                        onReceived(listOf(acc))
                         val (n, g) = M3uLists.preview(text) ?: (0 to 0)
+                        onReceived(listOf(acc))
                         send(200, "application/json", """{"ok":true,"msg":"Lista enviada al TV: $n canales en $g categorías."}""")
                     }
                     else -> send(404, "text/plain", "No encontrado")
@@ -143,6 +150,13 @@ class RemoteAddServer(private val onReceived: (List<Account>) -> Unit) {
             if (last4 == 0x0D0A0D0A) return buf.toString("UTF-8")
         }
         return null
+    }
+
+    /** Lee hasta que se acaba (o hasta [max] bytes). */
+    private fun readAll(input: InputStream, max: Int): ByteArray {
+        val out = ByteArrayOutputStream(); val buf = ByteArray(64 * 1024)
+        while (out.size() < max) { val r = input.read(buf); if (r < 0) break; out.write(buf, 0, r) }
+        return out.toByteArray()
     }
 
     private fun readN(input: InputStream, n: Int): ByteArray {
@@ -180,7 +194,10 @@ b.disabled=false;b.textContent='Enviar al TV';};
 document.getElementById('up').onclick=async()=>{const f=document.getElementById('file').files[0],m=document.getElementById('m'),b=document.getElementById('up');
 if(!f){m.className='msg err';m.textContent='Primero elige el archivo .m3u';return;}
 b.disabled=true;b.textContent='Enviando…';
-try{const r=await fetch('/m3u?k=$k&n='+encodeURIComponent(f.name),{method:'POST',headers:{'Content-Type':'text/plain'},body:await f.text()});const j=await r.json();m.className='msg '+(j.ok?'ok':'err');m.textContent=j.msg;}
+try{let body=f,z=0;
+if(window.CompressionStream){body=await new Response(f.stream().pipeThrough(new CompressionStream('gzip'))).blob();z=1;}
+m.className='msg ok';m.textContent='Enviando '+(f.size/1048576).toFixed(1)+' MB…';
+const r=await fetch('/m3u?k=$k&z='+z+'&n='+encodeURIComponent(f.name),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body});const j=await r.json();m.className='msg '+(j.ok?'ok':'err');m.textContent=j.msg;}
 catch(x){m.className='msg err';m.textContent='No se pudo enviar. Revisa que el celular esté en la misma red WiFi que el TV.';}
 b.disabled=false;b.textContent='Enviar archivo al TV';};
 </script>"""
