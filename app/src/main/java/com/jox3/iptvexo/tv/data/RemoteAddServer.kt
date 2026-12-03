@@ -125,7 +125,7 @@ class RemoteAddServer(private val onReceived: (List<Account>) -> Unit) {
                         val bytes = if (query["z"] == "1") runCatching {
                             java.util.zip.GZIPInputStream(body.inputStream()).use { gz -> readAll(gz, 120 * 1024 * 1024) }
                         }.getOrNull() ?: ByteArray(0) else body
-                        if (bytes.isEmpty()) { send(400, "application/json", """{"ok":false,"msg":"No llegó el archivo (recibido: ${body.size} bytes). Intenta de nuevo."}"""); return }
+                        if (bytes.isEmpty()) { send(400, "application/json", """{"ok":false,"msg":"El archivo llegó vacío (0 bytes): el que está en el celular no tiene nada adentro. Vuelve a guardar la súper lista desde JOX3 Verifier."}"""); return }
                         val text = String(bytes, Charsets.UTF_8).removePrefix("\uFEFF")
                         val name = (query["n"] ?: "").substringBeforeLast('.').replace(Regex("_\\d{4}-\\d{2}-\\d{2}$"), "").replace('_', ' ').trim()
                         val acc = M3uLists.save(name.ifBlank { "Mi lista" }, text)
@@ -193,6 +193,7 @@ catch(x){m.className='msg err';m.textContent='No se pudo enviar. Revisa que el c
 b.disabled=false;b.textContent='Enviar al TV';};
 document.getElementById('up').onclick=async()=>{const f=document.getElementById('file').files[0],m=document.getElementById('m'),b=document.getElementById('up');
 if(!f){m.className='msg err';m.textContent='Primero elige el archivo .m3u';return;}
+if(f.size===0){m.className='msg err';m.textContent='Ese archivo está vacío en el celular (0 bytes): no tiene canales. Vuelve a guardar la súper lista desde JOX3 Verifier y elígela otra vez.';return;}
 b.disabled=true;b.textContent='Enviando…';
 try{let body=f,z=0;
 if(window.CompressionStream){body=await new Response(f.stream().pipeThrough(new CompressionStream('gzip'))).blob();z=1;}

@@ -68,6 +68,7 @@ object M3uLists {
             }
             out.toByteArray()
         }
+        if (bytes.isEmpty()) throw IllegalArgumentException("Ese archivo está vacío (0 bytes). Vuelve a guardar la súper lista desde JOX3 Verifier.")
         val text = String(bytes, Charsets.UTF_8).removePrefix("\uFEFF")
         val nice = name.substringBeforeLast('.').replace(Regex("_\\d{4}-\\d{2}-\\d{2}$"), "").replace('_', ' ').trim()
         save(nice.ifBlank { "Mi lista" }, text) ?: throw IllegalArgumentException("Ese archivo no tiene canales de una lista .m3u")
