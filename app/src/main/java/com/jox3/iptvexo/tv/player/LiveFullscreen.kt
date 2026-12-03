@@ -119,7 +119,7 @@ fun VideoLayer(live: LivePlayback, modifier: Modifier = Modifier) {
                 FrameWatch.attach(v.videoSurfaceView)   // el vigilante mira esta imagen
                 v.resizeMode = if (full) live.resizeMode else AspectRatioFrameLayout.RESIZE_MODE_FIT
                 // Mientras el canal se reproduce, el TV no entra en reposo ni en protector de pantalla
-                v.keepScreenOn = live.playingNow
+                v.keepScreenOn = live.keepAwake
             },
             modifier = Modifier.fillMaxSize(),
         )
