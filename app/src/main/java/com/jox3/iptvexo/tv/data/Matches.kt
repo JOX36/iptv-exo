@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.text.Normalizer
@@ -214,6 +215,35 @@ object Matches {
         return res.toList()
     }
 
+    // ── La guía que TÚ ves en cada canal deportivo (la misma de la Cabina) ──
+
+    private val sportsRe = Regex("(?<![a-z0-9])(espn|win|directv|dsports|dgo|fox|tnt|caracol|rcn|sky|bein|dazn|tyc|star|disney|paramount|gol|golazo|telemundo|univision|tudn|movistar|eleven|claro|tigo|futbol|deportes|deportiva|sport|sports|sportv|premiere|liga|laliga|champions|nba|nfl)(?![a-z])")
+    private val vsRe = Regex("[a-z0-9] (vs|x|v) [a-z0-9]")
+
+    private class Table(val at: Long, val rows: List<Pair<Channel, List<EpgItem>>>)
+    private val tables = HashMap<String, Table>()
+    private val tableLock = kotlinx.coroutines.sync.Mutex()   // todos los partidos esperan una sola búsqueda
+
+    /** Canales deportivos de la lista con su guía (la que muestra la app). Se guarda 5 minutos. */
+    private suspend fun sportsGuide(repo: TvRepo, idx: TvRepo.Index): List<Pair<Channel, List<EpgItem>>> = tableLock.withLock {
+        val acc = repo.api.account.key
+        synchronized(tables) { tables[acc] }?.let { if (System.currentTimeMillis() - it.at < 5 * 60_000) return@withLock it.rows }
+        val chans = withContext(Dispatchers.Default) {
+            idx.channels.filter { sportsRe.containsMatchIn(fold(it.name)) }.distinctBy { it.id }.take(220)
+        }
+        val rows = coroutineScope {
+            chans.map { c -> async { c to runCatching { repo.epg(c) }.getOrDefault(emptyList()) } }.awaitAll()
+        }.filter { it.second.isNotEmpty() }
+        synchronized(tables) { tables[acc] = Table(System.currentTimeMillis(), rows) }
+        rows
+    }
+
+    /** Programas de la guía de un canal en la hora del partido. */
+    private fun around(m: Match, l: List<EpgItem>): List<EpgItem> {
+        val from = (m.start - 20 * 60) * 1000; val to = (m.start + 110 * 60) * 1000
+        return l.filter { it.end > from && it.start < to }
+    }
+
     /** Canales de tus listas que pasan el partido. */
     suspend fun channelsFor(repo: TvRepo, m: Match): Found {
         val acc = repo.api.account.key
@@ -221,30 +251,36 @@ object Matches {
         if (m.over) return Found.NONE   // ya terminó: no tiene sentido mandar a un canal
         synchronized(found) { found[key] }?.let { (t, f) -> if (System.currentTimeMillis() - t < 10 * 60_000) return f }
         val idx = repo.peekIndex() ?: runCatching { repo.searchIndex() }.getOrNull() ?: return Found.NONE
-        // 1) La guía: un programa a esa hora que nombra a los dos equipos
-        if (ExternalEpg.isReady()) {
-            val byGuide = runCatching { Today.serverChannels(repo) }.getOrDefault(emptyMap())
-            val hits = withContext(Dispatchers.Default) { guideHits(m, byGuide.keys) }
-            val sure = hits.mapNotNull { byGuide[it] }.distinctBy { it.id }.take(8)
-            if (sure.isNotEmpty()) {
-                val f = Found(sure, true)
-                synchronized(found) { found[key] = System.currentTimeMillis() to f }
-                return f
-            }
+        val table = runCatching { sportsGuide(repo, idx) }.getOrDefault(emptyList())
+        val h = teamTerms(m.home).map(::word); val a = teamTerms(m.away).map(::word)
+        fun names(p: EpgItem): Boolean { val t = fold(p.title + " " + p.episode); return h.any { it.containsMatchIn(t) } && a.any { it.containsMatchIn(t) } }
+        fun other(p: EpgItem): Boolean { val t = fold(p.title); return vsRe.containsMatchIn(t) && !names(p) }
+        // 1) Seguro: la guía del canal (la que ves en la Cabina) nombra a los dos equipos a esa hora
+        val sure = withContext(Dispatchers.Default) {
+            table.filter { (_, l) -> around(m, l).any(::names) }.map { it.first }.take(8)
         }
-        // 2) Posibles: canales que suelen pasar la liga, menos los que según la guía dan OTRO partido
+        if (sure.isNotEmpty()) {
+            val f = Found(sure, true)
+            synchronized(found) { found[key] = System.currentTimeMillis() to f }
+            return f
+        }
+        // 2) Posibles: los que suelen pasar la liga, MENOS los que a esa hora dan otro partido o una repetición
+        val guideOf = table.associate { it.first.id to it.second }
         val busy = synchronized(found) {
             found.filter { (k, v) -> k.startsWith("$acc|") && k != key && v.second.sure }.values
                 .flatMap { it.second.channels }.map { it.id }.toSet()
         }
         val out = LinkedHashMap<String, Channel>()
-        val names = (m.broadcasts + m.league.channels).map { fold(it) }.filter { it.length >= 3 }.distinct()
-        if (names.isNotEmpty()) withContext(Dispatchers.Default) {
+        val leagueNames = (m.broadcasts + m.league.channels).map { fold(it) }.filter { it.length >= 3 }.distinct()
+        if (leagueNames.isNotEmpty()) withContext(Dispatchers.Default) {
             val folded = idx.channels.map { it to fold(it.name) }
-            for (n in names.map(::word)) {
+            for (n in leagueNames.map(::word)) {
                 for ((c, f) in folded) {
                     if (out.size >= 8) break
-                    if (c.id !in busy && n.containsMatchIn(f)) out.putIfAbsent(c.id, c)
+                    if (c.id in busy || !n.containsMatchIn(f)) continue
+                    val progs = guideOf[c.id]?.let { around(m, it) }.orEmpty()
+                    if (progs.any(::other)) continue   // a esa hora da otro partido
+                    out.putIfAbsent(c.id, c)
                 }
             }
         }
