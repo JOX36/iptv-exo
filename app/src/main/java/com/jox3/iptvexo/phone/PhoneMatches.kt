@@ -50,7 +50,7 @@ fun PhoneMatches(repo: TvRepo, onPlay: (List<Channel>, Int) -> Unit) {
     val list by Matches.today
     val status by Matches.status
     var note by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) { while (true) { runCatching { Matches.load() }; delay(60_000) } }
+    LaunchedEffect(Unit) { while (true) { runCatching { Matches.load() }; delay(Matches.refreshEvery()) } }
     if (list.isEmpty()) {
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
             Text(status.ifBlank { "Buscando los partidos de hoy…" }, style = PType.Body, color = Jx.Muted, textAlign = TextAlign.Center)
