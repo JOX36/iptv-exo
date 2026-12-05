@@ -122,7 +122,9 @@ class TvRepo(private val context: android.content.Context, val api: XtreamApi, v
 
     // ── Elegir la guía de un canal a mano ──
     class GuideChoice(val key: String, val label: String, val selected: Boolean,
-                      val name: String = label, val now: String = "", val next: String = "", val match: String = "")
+                      val name: String = label, val now: String = "", val next: String = "", val match: String = "",
+                      /** Avance del programa de ahora (0..1, -1 si no hay) y su horario ("2:00 – 4:00 p. m."). */
+                      val progress: Float = -1f, val nowTime: String = "")
 
     suspend fun guideChoices(ch: Channel): List<GuideChoice> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
         val manual = ExternalEpg.manualFor(context, ch.name)
@@ -136,7 +138,10 @@ class TvRepo(private val context: android.content.Context, val api: XtreamApi, v
             val nextT = nxt?.let { java.text.SimpleDateFormat("h:mm a", java.util.Locale("es")).format(java.util.Date(it.start * 1000)) + " " + it.title }.orEmpty()
             val label = (if (match.isNotBlank()) "⚽ " else "") + name +
                 (if (nowT.isNotBlank()) "\nAhora: $nowT" else "") + (if (nextT.isNotBlank()) "\nLuego: $nextT" else "")
-            return GuideChoice(c.key, label, manual == c.key, name, nowT, nextT, match)
+            val hm = java.text.SimpleDateFormat("h:mm a", java.util.Locale("es"))
+            val prog = cur?.let { ((now - it.start).toFloat() / (it.stop - it.start).coerceAtLeast(1)).coerceIn(0f, 1f) } ?: -1f
+            val time = cur?.let { hm.format(java.util.Date(it.start * 1000)) + " – " + hm.format(java.util.Date(it.stop * 1000)) }.orEmpty()
+            return GuideChoice(c.key, label, manual == c.key, name, nowT, nextT, match, prog, time)
         }
         buildList {
             add(GuideChoice("", "Automática (la que elige la app)", manual.isEmpty()))

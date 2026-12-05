@@ -1086,7 +1086,7 @@ private fun HeroCarousel(repo: TvRepo, launcher: PlayerLauncher, movies: List<Mo
 @Composable
 private fun LiveCard(c: Channel, repo: TvRepo, onClick: () -> Unit) {
     val version by repo.epgVersion
-    val epg by produceState(repo.cachedEpg(c), c.id, version) { if (value.isNullOrEmpty()) value = repo.epg(c) }
+    val epg by produceState(repo.cachedEpg(c), c.id, version) { value = repo.epg(c) }
     val now = epg?.let { repo.nowPlaying(it) }
     Column(
         Modifier.width(250.dp).clip(RoundedCornerShape(16.dp)).background(Jx.Surface).clickable(onClick = onClick).padding(12.dp),
