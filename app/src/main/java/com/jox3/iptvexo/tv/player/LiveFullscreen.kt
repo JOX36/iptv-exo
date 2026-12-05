@@ -179,6 +179,7 @@ internal val PanelBrush = Brush.horizontalGradient(listOf(Color(0xB3070A0F), Col
 @Composable
 fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
     val ch = live.current ?: return
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     var bars by remember { mutableStateOf(true) }
     var option by remember { mutableStateOf<Opt?>(null) }        // opción con el foco (decide el panel)
     var inPanel by remember { mutableStateOf(false) }            // el foco está dentro del panel
@@ -707,6 +708,7 @@ private fun resizeLabel(mode: Int) = when (mode) {
 @Composable
 private fun LiveInfoPanel(live: LivePlayback, repo: TvRepo, ch: Channel) {
     @Suppress("UNUSED_VARIABLE") val v = live.tracksVersion
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val version by repo.epgVersion
     val epg by produceState(repo.cachedEpg(ch), ch.id, version) { value = repo.epg(ch) }
     val list = epg.orEmpty()
@@ -813,16 +815,17 @@ private fun ProgramsPanel(repo: TvRepo, ch: com.jox3.iptvexo.tv.data.Channel, re
                 var focused by remember { mutableStateOf(false) }
                 val isNow = nowMs in p.start until p.end
                 val canCu = repo.canCatchup(ch, p)
+                val ctx = androidx.compose.ui.platform.LocalContext.current
                 val future = p.start > nowMs
                 @Suppress("UNUSED_VARIABLE") val rv = com.jox3.iptvexo.tv.data.Reminders.version.intValue
-                val rem = future && com.jox3.iptvexo.tv.data.Reminders.has(repo.api.account, ch, p)
+                val rem = future && com.jox3.iptvexo.tv.data.Reminders.has(ctx, repo.api.account, ch, p)
                 FocusSurface(onClick = {
                     if (canCu) com.jox3.iptvexo.tv.PlayerLauncher.current?.playCatchup(ch, p)
-                    else if (future) com.jox3.iptvexo.tv.data.Reminders.toggleWithToast(repo.api.account, ch, p)
+                    else if (future) com.jox3.iptvexo.tv.data.Reminders.toggleWithToast(ctx, repo.api.account, ch, p)
                 },
                     // Mantener OK: grabar este programa (el de ahora o uno que viene)
                     onLongClick = if (p.end > nowMs) ({
-                        android.widget.Toast.makeText(ctx, com.jox3.iptvexo.tv.data.Recorder.schedule(repo.api.account, ch, p.cleanTitle, p.start, p.end),
+                        android.widget.Toast.makeText(ctx, com.jox3.iptvexo.tv.data.Recorder.schedule(ctx, repo.api.account, ch, p.cleanTitle, p.start, p.end),
                             android.widget.Toast.LENGTH_LONG).show()
                     }) else null,
                     modifier = Modifier.fillMaxWidth().then(if (i == 0) Modifier.focusRequester(req) else Modifier)
@@ -850,13 +853,14 @@ private fun ProgramsPanel(repo: TvRepo, ch: com.jox3.iptvexo.tv.data.Channel, re
 /** Grabar este canal: el programa de ahora, o un tiempo fijo. Si ya graba, detener. */
 @Composable
 private fun RecordPanel(repo: TvRepo, ch: com.jox3.iptvexo.tv.data.Channel, req: FocusRequester) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     @Suppress("UNUSED_VARIABLE") val v = com.jox3.iptvexo.tv.data.Recorder.version.intValue
     val version by repo.epgVersion
     val epg by produceState(repo.cachedEpg(ch), ch.id, version) { value = repo.epg(ch) }
     val now = epg?.let { repo.nowPlaying(it) }
-    val rec = com.jox3.iptvexo.tv.data.Recorder.recordingNow(repo.api.account.key, ch.id)
+    val rec = com.jox3.iptvexo.tv.data.Recorder.recordingNow(ctx, repo.api.account.key, ch.id)
     fun go(title: String, end: Long) {
-        android.widget.Toast.makeText(ctx, com.jox3.iptvexo.tv.data.Recorder.schedule(repo.api.account, ch, title,
+        android.widget.Toast.makeText(ctx, com.jox3.iptvexo.tv.data.Recorder.schedule(ctx, repo.api.account, ch, title,
             System.currentTimeMillis(), end), android.widget.Toast.LENGTH_LONG).show()
     }
     PanelBox("⏺ Grabar") {
@@ -884,6 +888,7 @@ private fun nowMsIn(p: com.jox3.iptvexo.tv.data.EpgItem) = System.currentTimeMil
 /** "¿Qué estoy viendo?": la IA mira la imagen y la guía y lo explica. */
 @Composable
 private fun WhatPanel(live: LivePlayback, repo: TvRepo, ch: Channel, focus: FocusRequester) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     var ask by remember(ch.id) { mutableStateOf(0) }
     val res by produceState<Result<FrameWatch.What>?>(null, ch.id, ask) {
         value = null
