@@ -128,7 +128,9 @@ private fun MatchRow(repo: TvRepo, m: Matches.Match, onOpen: (Matches.Found) -> 
             val line = when {
                 m.over -> "Terminó"
                 chans == null -> "Buscando el canal en tus listas…"
+                chans.isEmpty() && found?.tvNames?.isNotEmpty() == true -> "📺 Lo pasa " + found!!.tvNames.joinToString(", ") + " · no está en tus listas"
                 chans.isEmpty() -> "No aparece en tus listas" + (m.broadcasts.firstOrNull()?.let { " · lo pasa $it" } ?: "")
+                sure && found?.tvNames?.isNotEmpty() == true -> "📺 " + found!!.tvNames.first() + " · en tus listas: " + chans.first().name + (if (chans.size > 1) " · ${chans.size} opciones" else "")
                 sure -> "En tus listas: " + chans.first().name + (if (chans.size > 1) " · ${chans.size} opciones" else "")
                 else -> "No está en la guía · posibles: " + chans.take(2).joinToString(", ") { it.name } + (if (chans.size > 2) " y ${chans.size - 2} más" else "")
             }
