@@ -111,7 +111,9 @@ private fun MatchCard(m: Matches.Match, repo: TvRepo, onOpen: (Matches.Found) ->
         val line = when {
             m.over -> "Terminó"
             c == null -> "Buscando el canal en tus listas…"
+            c.isEmpty() && found?.tvNames?.isNotEmpty() == true -> "📺 Lo pasa " + found!!.tvNames.joinToString(", ") + " · no está en tus listas"
             c.isEmpty() -> "No aparece en tus listas" + (m.broadcasts.firstOrNull()?.let { " · lo pasa $it" } ?: "")
+            found?.sure == true && found!!.tvNames.isNotEmpty() -> "📺 " + found!!.tvNames.first() + " · en tus listas: " + c.first().name + (if (c.size > 1) " · ${c.size} opciones" else "")
             found?.sure == true -> "En tus listas: " + c.first().name + (if (c.size > 1) " · ${c.size} opciones" else "")
             else -> "No está en la guía · posibles: " + c.take(2).joinToString(", ") { it.name } + (if (c.size > 2) " y ${c.size - 2} más" else "")
         }
