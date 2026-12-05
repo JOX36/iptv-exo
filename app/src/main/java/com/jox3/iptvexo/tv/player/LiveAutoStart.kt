@@ -9,7 +9,7 @@ import com.jox3.iptvexo.tv.data.TvRepo
  *  1. el último canal que se vio;
  *  2. si no hay, el primer favorito;
  *  3. si es la primera vez, el primer canal de la primera categoría.
- * (Cuando esté "Partidos de hoy", un partido en vivo de tus canales irá primero.)
+ * Pero si hay un partido en juego de "Partidos de hoy" en tus listas, arranca con ese.
  */
 object LiveAutoStart {
     @Volatile private var done = false
@@ -30,6 +30,15 @@ object LiveAutoStart {
     suspend fun startOnce(repo: TvRepo, live: LivePlayback, fullscreen: Boolean) {
         if (done || live.current != null) return
         done = true
+        // ⚽ Partido en juego primero (máximo 6 s buscando; si no, lo de siempre)
+        val ball = kotlinx.coroutines.withTimeoutOrNull(6_000) {
+            runCatching { com.jox3.iptvexo.tv.data.Matches.liveNowChannels(repo) }.getOrNull()
+        }
+        if (!ball.isNullOrEmpty() && live.current == null) {
+            live.play(ball.first(), ball, "⚽ Partido en vivo")
+            if (fullscreen) live.enterFullscreen()
+            return
+        }
         val (ch, list) = pick(repo) ?: return
         live.play(ch, list, "")
         if (fullscreen) live.enterFullscreen()

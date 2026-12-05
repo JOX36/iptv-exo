@@ -179,7 +179,6 @@ internal val PanelBrush = Brush.horizontalGradient(listOf(Color(0xB3070A0F), Col
 @Composable
 fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
     val ch = live.current ?: return
-    val ctx = androidx.compose.ui.platform.LocalContext.current
     var bars by remember { mutableStateOf(true) }
     var option by remember { mutableStateOf<Opt?>(null) }        // opción con el foco (decide el panel)
     var inPanel by remember { mutableStateOf(false) }            // el foco está dentro del panel
@@ -325,6 +324,8 @@ fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
             }
     ) {
         // JOX3 En Vivo: estilo "Cabina" (tablero tipo HUD sobre el canal)
+        // JOX3 En Vivo: marcador del partido que pasa este canal y aviso de gol
+        if (com.jox3.iptvexo.AppMode.live) MatchOverlay(repo, ch, showScore = bars && !panelOpen)
         if (com.jox3.iptvexo.AppMode.live && bars && !(panelOpen && (option == Opt.Info || option == Opt.What))) {
             CabinaHud(live, repo, ch, index, showZap = option == null)
         } else if (bars && !(panelOpen && (option == Opt.Info || option == Opt.What))) {
@@ -706,7 +707,6 @@ private fun resizeLabel(mode: Int) = when (mode) {
 @Composable
 private fun LiveInfoPanel(live: LivePlayback, repo: TvRepo, ch: Channel) {
     @Suppress("UNUSED_VARIABLE") val v = live.tracksVersion
-    val ctx = androidx.compose.ui.platform.LocalContext.current
     val version by repo.epgVersion
     val epg by produceState(repo.cachedEpg(ch), ch.id, version) { value = repo.epg(ch) }
     val list = epg.orEmpty()
@@ -813,17 +813,16 @@ private fun ProgramsPanel(repo: TvRepo, ch: com.jox3.iptvexo.tv.data.Channel, re
                 var focused by remember { mutableStateOf(false) }
                 val isNow = nowMs in p.start until p.end
                 val canCu = repo.canCatchup(ch, p)
-                val ctx = androidx.compose.ui.platform.LocalContext.current
                 val future = p.start > nowMs
                 @Suppress("UNUSED_VARIABLE") val rv = com.jox3.iptvexo.tv.data.Reminders.version.intValue
-                val rem = future && com.jox3.iptvexo.tv.data.Reminders.has(ctx, repo.api.account, ch, p)
+                val rem = future && com.jox3.iptvexo.tv.data.Reminders.has(repo.api.account, ch, p)
                 FocusSurface(onClick = {
                     if (canCu) com.jox3.iptvexo.tv.PlayerLauncher.current?.playCatchup(ch, p)
-                    else if (future) com.jox3.iptvexo.tv.data.Reminders.toggleWithToast(ctx, repo.api.account, ch, p)
+                    else if (future) com.jox3.iptvexo.tv.data.Reminders.toggleWithToast(repo.api.account, ch, p)
                 },
                     // Mantener OK: grabar este programa (el de ahora o uno que viene)
                     onLongClick = if (p.end > nowMs) ({
-                        android.widget.Toast.makeText(ctx, com.jox3.iptvexo.tv.data.Recorder.schedule(ctx, repo.api.account, ch, p.cleanTitle, p.start, p.end),
+                        android.widget.Toast.makeText(ctx, com.jox3.iptvexo.tv.data.Recorder.schedule(repo.api.account, ch, p.cleanTitle, p.start, p.end),
                             android.widget.Toast.LENGTH_LONG).show()
                     }) else null,
                     modifier = Modifier.fillMaxWidth().then(if (i == 0) Modifier.focusRequester(req) else Modifier)
@@ -851,14 +850,13 @@ private fun ProgramsPanel(repo: TvRepo, ch: com.jox3.iptvexo.tv.data.Channel, re
 /** Grabar este canal: el programa de ahora, o un tiempo fijo. Si ya graba, detener. */
 @Composable
 private fun RecordPanel(repo: TvRepo, ch: com.jox3.iptvexo.tv.data.Channel, req: FocusRequester) {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
     @Suppress("UNUSED_VARIABLE") val v = com.jox3.iptvexo.tv.data.Recorder.version.intValue
     val version by repo.epgVersion
     val epg by produceState(repo.cachedEpg(ch), ch.id, version) { value = repo.epg(ch) }
     val now = epg?.let { repo.nowPlaying(it) }
-    val rec = com.jox3.iptvexo.tv.data.Recorder.recordingNow(ctx, repo.api.account.key, ch.id)
+    val rec = com.jox3.iptvexo.tv.data.Recorder.recordingNow(repo.api.account.key, ch.id)
     fun go(title: String, end: Long) {
-        android.widget.Toast.makeText(ctx, com.jox3.iptvexo.tv.data.Recorder.schedule(ctx, repo.api.account, ch, title,
+        android.widget.Toast.makeText(ctx, com.jox3.iptvexo.tv.data.Recorder.schedule(repo.api.account, ch, title,
             System.currentTimeMillis(), end), android.widget.Toast.LENGTH_LONG).show()
     }
     PanelBox("⏺ Grabar") {
@@ -886,7 +884,6 @@ private fun nowMsIn(p: com.jox3.iptvexo.tv.data.EpgItem) = System.currentTimeMil
 /** "¿Qué estoy viendo?": la IA mira la imagen y la guía y lo explica. */
 @Composable
 private fun WhatPanel(live: LivePlayback, repo: TvRepo, ch: Channel, focus: FocusRequester) {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
     var ask by remember(ch.id) { mutableStateOf(0) }
     val res by produceState<Result<FrameWatch.What>?>(null, ch.id, ask) {
         value = null
@@ -1006,5 +1003,43 @@ private fun androidx.compose.foundation.layout.BoxScope.CabinaHud(
             Text(nxt?.let { "%s  %02d ▲".format(it.name, list.indexOf(it) + 1) } ?: "", style = Type.Small, color = Jx.Muted,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
         }
+    }
+}
+
+/**
+ * Marcador del partido que se está viendo (si el canal pasa uno de "Partidos de hoy"):
+ * con el tablero a la vista sale el marcador; con cada gol, un aviso de unos segundos.
+ */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.MatchOverlay(repo: TvRepo, ch: Channel, showScore: Boolean) {
+    var match by remember(ch.id) { mutableStateOf<com.jox3.iptvexo.tv.data.Matches.Match?>(null) }
+    var goal by remember(ch.id) { mutableStateOf("") }
+    LaunchedEffect(ch.id) {
+        var m = runCatching { com.jox3.iptvexo.tv.data.Matches.forChannel(repo, ch) }.getOrNull() ?: return@LaunchedEffect
+        match = m
+        while (!m.over) {
+            delay(45_000)
+            val f = runCatching { com.jox3.iptvexo.tv.data.Matches.refresh(m) }.getOrNull() ?: continue
+            if (f.home.score != m.home.score || f.away.score != m.away.score)
+                goal = "⚽ ¡GOL!  ${f.home.short} ${f.scoreText} ${f.away.short}" + (f.lastGoal.takeIf { it.isNotBlank() }?.let { "\n$it" } ?: "")
+            m = f; match = f
+        }
+    }
+    LaunchedEffect(goal) { if (goal.isNotBlank()) { delay(7_000); goal = "" } }
+    val m = match ?: return
+    Column(Modifier.align(Alignment.TopCenter).padding(top = if (showScore) 96.dp else 26.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (showScore || goal.isNotBlank()) Row(Modifier.hud(10.dp).padding(horizontal = 16.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            RemoteImage(m.home.logo, m.home.short, Modifier.size(24.dp), scale = ContentScale.Fit, showInitials = false)
+            Text(m.home.abbr.ifBlank { m.home.short }, style = Type.Label, color = Jx.Text)
+            Text(m.scoreText, style = Type.H1, color = Jx.Text)
+            Text(m.away.abbr.ifBlank { m.away.short }, style = Type.Label, color = Jx.Text)
+            RemoteImage(m.away.logo, m.away.short, Modifier.size(24.dp), scale = ContentScale.Fit, showInitials = false)
+            Text(m.whenText(), style = Type.Label, color = if (m.live) Color(0xFFFF2D55) else Jx.Muted)
+        }
+        if (goal.isNotBlank()) Text(goal, style = Type.H2, color = Color(0xFF04121A),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Neon).padding(horizontal = 20.dp, vertical = 10.dp))
     }
 }

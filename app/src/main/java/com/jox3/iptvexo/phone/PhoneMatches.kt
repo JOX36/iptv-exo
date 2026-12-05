@@ -1,0 +1,119 @@
+package com.jox3.iptvexo.phone
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.jox3.iptvexo.tv.data.Channel
+import com.jox3.iptvexo.tv.data.Matches
+import com.jox3.iptvexo.tv.data.TvRepo
+import com.jox3.iptvexo.tv.ui.Jx
+import com.jox3.iptvexo.tv.ui.RemoteImage
+import kotlinx.coroutines.delay
+import java.util.Locale
+
+private val Neon = Color(0xFF00E5FF)
+private val Red = Color(0xFFFF2D55)
+
+/** ⚽ Partidos de hoy en el celular (JOX3 En Vivo). */
+@Composable
+fun PhoneMatches(repo: TvRepo, onPlay: (List<Channel>, Int) -> Unit) {
+    val list by Matches.today
+    val status by Matches.status
+    var note by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) { while (true) { runCatching { Matches.load() }; delay(60_000) } }
+    if (list.isEmpty()) {
+        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+            Text(status.ifBlank { "Buscando los partidos de hoy…" }, style = PType.Body, color = Jx.Muted, textAlign = TextAlign.Center)
+        }
+        return
+    }
+    val ordered = list.sortedWith(compareBy<Matches.Match> { if (it.live) 0 else if (it.over) 2 else 1 }.thenBy { it.start })
+    val byLeague = ordered.groupBy { it.league }.toList()
+        .sortedBy { (l, ms) -> (if (ms.any { it.live }) 0 else 1000) + Matches.LEAGUES.indexOf(l) }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item(key = "title") {
+            Text("Partidos de hoy", style = PType.Hero, color = Jx.Text)
+            if (note.isNotBlank()) Text(note, style = PType.Small, color = Jx.Gold, modifier = Modifier.padding(top = 4.dp))
+        }
+        for ((league, ms) in byLeague) {
+            item(key = "h" + league.slug) {
+                Text(league.name.uppercase(Locale("es")), style = PType.Eyebrow, color = Neon, modifier = Modifier.padding(top = 8.dp))
+            }
+            items(ms, key = { "m" + it.id }) { m ->
+                MatchCard(m, repo) { chans ->
+                    if (chans.isEmpty()) note = "No encontré el canal de ${m.home.short} vs ${m.away.short} en tus listas."
+                    else { note = ""; onPlay(chans, 0) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MatchCard(m: Matches.Match, repo: TvRepo, onOpen: (List<Channel>) -> Unit) {
+    val chans by produceState<List<Channel>?>(null, m.id, repo.api.account.key) {
+        value = runCatching { Matches.channelsFor(repo, m) }.getOrDefault(emptyList())
+    }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (m.live) Color(0xFF0E1C26) else Jx.Surface)
+            .clickable { onOpen(chans.orEmpty()) }.padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (m.live) Text(m.whenText(), style = PType.Tiny, color = Color.White,
+                modifier = Modifier.background(Red, RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
+            else Text(m.whenText(), style = PType.Tiny, color = if (m.over) Jx.Faint else Neon)
+        }
+        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(m.home.short, style = PType.Label, color = if (m.over) Jx.Muted else Jx.Text, textAlign = TextAlign.End,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(6.dp))
+            RemoteImage(m.home.logo, m.home.short, Modifier.size(24.dp), scale = ContentScale.Fit, showInitials = false)
+            Text(m.scoreText, style = PType.H1, color = if (m.live) Jx.Text else Jx.Muted,
+                textAlign = TextAlign.Center, modifier = Modifier.widthIn(min = 72.dp))
+            RemoteImage(m.away.logo, m.away.short, Modifier.size(24.dp), scale = ContentScale.Fit, showInitials = false)
+            Spacer(Modifier.width(6.dp))
+            Text(m.away.short, style = PType.Label, color = if (m.over) Jx.Muted else Jx.Text,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        }
+        val c = chans
+        val line = when {
+            c == null -> "Buscando el canal en tus listas…"
+            c.isEmpty() -> "No aparece en tus listas" + (m.broadcasts.firstOrNull()?.let { " · lo pasa $it" } ?: "")
+            else -> "En tus listas: " + c.first().name + (if (c.size > 1) " · ${c.size} opciones" else "")
+        }
+        Text(line, style = PType.Small, color = if (c.isNullOrEmpty()) Jx.Faint else Color(0xFF9FE1CB),
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+        if (m.live && m.lastGoal.isNotBlank())
+            Text("⚽ " + m.lastGoal, style = PType.Small, color = Jx.Gold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}

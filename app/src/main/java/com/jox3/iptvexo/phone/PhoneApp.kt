@@ -63,6 +63,7 @@ import com.jox3.iptvexo.tv.ui.Jx
 private enum class Tab(val label: String, @DrawableRes val icon: Int) {
     Home("Inicio", R.drawable.tv_ic_home),
     Live("En vivo", R.drawable.tv_ic_live),
+    Matches("Partidos", R.drawable.tv_ic_ball),
     Movies("Películas", R.drawable.tv_ic_movie),
     Series("Series", R.drawable.tv_ic_series),
     Search("Buscar", R.drawable.tv_ic_search),
@@ -74,6 +75,7 @@ private fun Tab.allowed() = when (this) {
     Tab.Live -> !com.jox3.iptvexo.AppMode.cine
     Tab.Movies, Tab.Series -> !com.jox3.iptvexo.AppMode.live
     Tab.Search -> true
+    Tab.Matches -> com.jox3.iptvexo.AppMode.live
 }
 private val homeTab: Tab get() = if (com.jox3.iptvexo.AppMode.live) Tab.Live else Tab.Home
 
@@ -444,6 +446,7 @@ private fun PhoneShell(
                                 Tab.Search -> PhoneSearch(repo, ::openMovie, ::openSeries, ::playChannel,
                                     account = account, accounts = accounts.shown(), onSwitch = onSwitch)
                                 Tab.Live -> Unit
+                                Tab.Matches -> PhoneMatches(repo, ::playChannel)
                             }
                         }
                     }
