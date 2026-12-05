@@ -325,6 +325,8 @@ fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
             }
     ) {
         // JOX3 En Vivo: estilo "Cabina" (tablero tipo HUD sobre el canal)
+        // JOX3 En Vivo: marcador del partido que pasa este canal y aviso de gol
+        if (com.jox3.iptvexo.AppMode.live) MatchOverlay(repo, ch, showScore = bars && !panelOpen)
         if (com.jox3.iptvexo.AppMode.live && bars && !(panelOpen && (option == Opt.Info || option == Opt.What))) {
             CabinaHud(live, repo, ch, index, showZap = option == null)
         } else if (bars && !(panelOpen && (option == Opt.Info || option == Opt.What))) {
@@ -1006,5 +1008,43 @@ private fun androidx.compose.foundation.layout.BoxScope.CabinaHud(
             Text(nxt?.let { "%s  %02d ▲".format(it.name, list.indexOf(it) + 1) } ?: "", style = Type.Small, color = Jx.Muted,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
         }
+    }
+}
+
+/**
+ * Marcador del partido que se está viendo (si el canal pasa uno de "Partidos de hoy"):
+ * con el tablero a la vista sale el marcador; con cada gol, un aviso de unos segundos.
+ */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.MatchOverlay(repo: TvRepo, ch: Channel, showScore: Boolean) {
+    var match by remember(ch.id) { mutableStateOf<com.jox3.iptvexo.tv.data.Matches.Match?>(null) }
+    var goal by remember(ch.id) { mutableStateOf("") }
+    LaunchedEffect(ch.id) {
+        var m = runCatching { com.jox3.iptvexo.tv.data.Matches.forChannel(repo, ch) }.getOrNull() ?: return@LaunchedEffect
+        match = m
+        while (!m.over) {
+            delay(45_000)
+            val f = runCatching { com.jox3.iptvexo.tv.data.Matches.refresh(m) }.getOrNull() ?: continue
+            if (f.home.score != m.home.score || f.away.score != m.away.score)
+                goal = "⚽ ¡GOL!  ${f.home.short} ${f.scoreText} ${f.away.short}" + (f.lastGoal.takeIf { it.isNotBlank() }?.let { "\n$it" } ?: "")
+            m = f; match = f
+        }
+    }
+    LaunchedEffect(goal) { if (goal.isNotBlank()) { delay(7_000); goal = "" } }
+    val m = match ?: return
+    Column(Modifier.align(Alignment.TopCenter).padding(top = if (showScore) 96.dp else 26.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (showScore || goal.isNotBlank()) Row(Modifier.hud(10.dp).padding(horizontal = 16.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            RemoteImage(m.home.logo, m.home.short, Modifier.size(24.dp), scale = ContentScale.Fit, showInitials = false)
+            Text(m.home.abbr.ifBlank { m.home.short }, style = Type.Label, color = Jx.Text)
+            Text(m.scoreText, style = Type.H1, color = Jx.Text)
+            Text(m.away.abbr.ifBlank { m.away.short }, style = Type.Label, color = Jx.Text)
+            RemoteImage(m.away.logo, m.away.short, Modifier.size(24.dp), scale = ContentScale.Fit, showInitials = false)
+            Text(m.whenText(), style = Type.Label, color = if (m.live) Color(0xFFFF2D55) else Jx.Muted)
+        }
+        if (goal.isNotBlank()) Text(goal, style = Type.H2, color = Color(0xFF04121A),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Neon).padding(horizontal = 20.dp, vertical = 10.dp))
     }
 }

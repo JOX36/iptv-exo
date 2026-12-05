@@ -94,6 +94,7 @@ sealed interface Route {
     data object Home : Route
     data object Search : Route
     data object Live : Route
+    data object Matches : Route
     data object Movies : Route
     data object Series : Route
     data object Favorites : Route
@@ -446,6 +447,7 @@ private fun MainShell(
                             Route.Home -> HomeScreen(repo, nav, host)
                             Route.Search -> SearchScreen(repo, nav, host, account, allAccounts, onSwitch)
                             Route.Live -> LiveScreen(repo, host)
+                            Route.Matches -> com.jox3.iptvexo.tv.screens.MatchesScreen(repo)
                             Route.Movies -> MoviesScreen(repo, nav)
                             Route.Series -> SeriesScreen(repo, nav)
                             Route.Favorites -> FavoritesScreen(repo, nav, host)
@@ -565,6 +567,7 @@ private val railItems = listOf(
     RailItem(Route.Search, R.drawable.tv_ic_search, "Buscar"),
     RailItem(Route.Home, R.drawable.tv_ic_home, "Inicio"),
     RailItem(Route.Live, R.drawable.tv_ic_live, "En vivo"),
+    RailItem(Route.Matches, R.drawable.tv_ic_ball, "Partidos de hoy"),
     RailItem(Route.Movies, R.drawable.tv_ic_movie, "Películas"),
     RailItem(Route.Series, R.drawable.tv_ic_series, "Series"),
     RailItem(Route.Favorites, R.drawable.tv_ic_star, "Favoritos"),
@@ -574,6 +577,7 @@ private val railItems = listOf(
         Route.Live -> !com.jox3.iptvexo.AppMode.cine
         Route.Movies, Route.Series -> !com.jox3.iptvexo.AppMode.live
         Route.Home -> !com.jox3.iptvexo.AppMode.live
+        Route.Matches -> com.jox3.iptvexo.AppMode.live
         else -> true
     }
 }
