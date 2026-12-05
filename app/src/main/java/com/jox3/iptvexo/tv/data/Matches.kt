@@ -63,7 +63,9 @@ object Matches {
 
     // ── Marcadores ──
 
-    private fun url(slug: String) = "https://site.api.espn.com/apis/site/v2/sports/soccer/$slug/scoreboard?lang=es&region=co"
+    // Con ?dates= ESPN trae los de ese día; sin él, en ligas sin partido hoy trae la última fecha jugada (días atrás)
+    private fun url(slug: String) = "https://site.api.espn.com/apis/site/v2/sports/soccer/$slug/scoreboard?lang=es&region=co&dates=" +
+        SimpleDateFormat("yyyyMMdd", Locale.ROOT).format(Date())
 
     private fun fetch(l: League): List<Match> {
         val req = okhttp3.Request.Builder().url(url(l.slug)).header("User-Agent", "Mozilla/5.0 (Linux; Android) JOX3TV").build()
@@ -148,10 +150,12 @@ object Matches {
         }
         loadedAt = System.currentTimeMillis()
         // Solo lo de hoy (ESPN a veces trae el siguiente partido de la liga, días después)
-        val endOfDay = java.util.Calendar.getInstance().apply {
-            set(java.util.Calendar.HOUR_OF_DAY, 23); set(java.util.Calendar.MINUTE, 59)
-        }.timeInMillis / 1000
-        val shown = all.filter { it.live || it.start <= endOfDay }
+        val cal = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0)
+        }
+        val startOfDay = cal.timeInMillis / 1000
+        val endOfDay = startOfDay + 24 * 3600
+        val shown = all.filter { it.live || it.start in startOfDay until endOfDay }.distinctBy { it.id }
         if (all.isEmpty() && today.value.isNotEmpty()) return   // sin internet: se deja lo último
         today.value = shown
         status.value = if (shown.isEmpty()) "Hoy no hay partidos de las ligas que sigue la app." else ""
@@ -214,6 +218,7 @@ object Matches {
     suspend fun channelsFor(repo: TvRepo, m: Match): Found {
         val acc = repo.api.account.key
         val key = acc + "|" + m.id
+        if (m.over) return Found.NONE   // ya terminó: no tiene sentido mandar a un canal
         synchronized(found) { found[key] }?.let { (t, f) -> if (System.currentTimeMillis() - t < 10 * 60_000) return f }
         val idx = repo.peekIndex() ?: runCatching { repo.searchIndex() }.getOrNull() ?: return Found.NONE
         // 1) La guía: un programa a esa hora que nombra a los dos equipos

@@ -84,7 +84,8 @@ fun MatchesScreen(repo: TvRepo) {
             }
             items(ms, key = { "m" + it.id }) { m ->
                 MatchRow(repo, m) { f ->
-                    if (f.channels.isEmpty()) note = "No encontré el canal de ${m.home.short} vs ${m.away.short} en tus listas. Búscalo en En vivo."
+                    if (m.over) note = "${m.home.short} vs ${m.away.short} ya terminó (${m.scoreText})."
+                    else if (f.channels.isEmpty()) note = "No encontré el canal de ${m.home.short} vs ${m.away.short} en tus listas. Búscalo en En vivo."
                     else { note = ""; player.playFullscreen(f.channels, 0,
                         (if (f.sure) "⚽ " else "⚽ Posibles · ") + "${m.home.short} vs ${m.away.short}") }
                 }
@@ -125,6 +126,7 @@ private fun MatchRow(repo: TvRepo, m: Matches.Match, onOpen: (Matches.Found) -> 
             }
             val sure = found?.sure == true
             val line = when {
+                m.over -> "Terminó"
                 chans == null -> "Buscando el canal en tus listas…"
                 chans.isEmpty() -> "No aparece en tus listas" + (m.broadcasts.firstOrNull()?.let { " · lo pasa $it" } ?: "")
                 sure -> "En tus listas: " + chans.first().name + (if (chans.size > 1) " · ${chans.size} opciones" else "")

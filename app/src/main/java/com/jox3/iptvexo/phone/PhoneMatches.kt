@@ -71,7 +71,8 @@ fun PhoneMatches(repo: TvRepo, onPlay: (List<Channel>, Int) -> Unit) {
             }
             items(ms, key = { "m" + it.id }) { m ->
                 MatchCard(m, repo) { f ->
-                    if (f.channels.isEmpty()) note = "No encontré el canal de ${m.home.short} vs ${m.away.short} en tus listas."
+                    if (m.over) note = "${m.home.short} vs ${m.away.short} ya terminó (${m.scoreText})."
+                    else if (f.channels.isEmpty()) note = "No encontré el canal de ${m.home.short} vs ${m.away.short} en tus listas."
                     else { note = ""; onPlay(f.channels, 0) }
                 }
             }
@@ -108,6 +109,7 @@ private fun MatchCard(m: Matches.Match, repo: TvRepo, onOpen: (Matches.Found) ->
         }
         val c = chans
         val line = when {
+            m.over -> "Terminó"
             c == null -> "Buscando el canal en tus listas…"
             c.isEmpty() -> "No aparece en tus listas" + (m.broadcasts.firstOrNull()?.let { " · lo pasa $it" } ?: "")
             found?.sure == true -> "En tus listas: " + c.first().name + (if (c.size > 1) " · ${c.size} opciones" else "")
