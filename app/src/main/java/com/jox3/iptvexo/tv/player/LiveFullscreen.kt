@@ -581,7 +581,8 @@ private fun ChannelPanel(live: LivePlayback, repo: TvRepo, entryReq: FocusReques
 private fun PanelRow(num: Int, c: Channel, repo: TvRepo, playing: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val version by repo.epgVersion
     val epg by produceState(repo.cachedEpg(c), c.id, version) {
-        if (value.isNullOrEmpty()) { delay(250); value = repo.epg(c) }
+        if (value.isNullOrEmpty()) delay(250)
+        value = repo.epg(c)
     }
     val now = epg?.let { repo.nowPlaying(it) }
     FocusSurface(onClick = onClick, modifier = modifier.fillMaxWidth().height(54.dp), focusedScale = 1.02f,
@@ -791,19 +792,27 @@ private fun GuidePickPanel(repo: TvRepo, ch: com.jox3.iptvexo.tv.data.Channel, r
 }
 
 
-/** Una guía para elegir, completa: nombre, lo que dan ahora y lo que sigue (sin cortar). */
+/** Una guía para elegir, al estilo EXO: barra de avance arriba, el programa de ahora y luego el que sigue. */
 @Composable
 private fun GuideChoiceRow(c: TvRepo.GuideChoice, modifier: Modifier, onClick: () -> Unit) {
     FocusSurface(onClick = onClick, modifier = modifier.fillMaxWidth(), focusedScale = 1.02f,
-        focusedContainer = Color(0xCC152131)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                if (c.match.isNotBlank()) Text("⚽ Dando ahora: ${c.match}", style = Type.Small, color = Jx.Gold)
-                Text(c.name, style = Type.Label, color = if (c.selected) Jx.Accent else Jx.Text)
-                if (c.now.isNotBlank()) Text("Ahora: ${c.now}", style = Type.Small, color = Jx.TextSoft)
-                if (c.next.isNotBlank()) Text("Luego: ${c.next}", style = Type.Small, color = Jx.Muted)
+        container = if (c.selected) Color(0x3300E5FF) else Color.Transparent, focusedContainer = Color(0xCC152131)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(c.name, style = Type.Label, color = if (c.selected) Jx.Accent else Jx.Text, modifier = Modifier.weight(1f))
+                if (c.selected) JxIcon(R.drawable.tv_ic_check, 16.dp, Jx.Ok, "Seleccionado")
             }
-            if (c.selected) JxIcon(R.drawable.tv_ic_check, 16.dp, Jx.Ok, "Seleccionado")
+            if (c.match.isNotBlank()) Text("⚽ Dando ahora: ${c.match}", style = Type.Small, color = Jx.Gold)
+            if (c.progress >= 0f) {
+                Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x33FFFFFF))) {
+                    Box(Modifier.fillMaxWidth(c.progress).fillMaxHeight().background(Neon))
+                }
+            }
+            if (c.now.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(c.now, style = Type.Body, color = Jx.Text, modifier = Modifier.weight(1f))
+                if (c.nowTime.isNotBlank()) Text(c.nowTime, style = Type.Small, color = Jx.Muted, modifier = Modifier.padding(start = 8.dp))
+            }
+            if (c.next.isNotBlank()) Text("Luego · ${c.next}", style = Type.Small, color = Jx.Muted)
         }
     }
 }
@@ -962,7 +971,8 @@ private fun androidx.compose.foundation.layout.BoxScope.CabinaHud(
         animationSpec = androidx.compose.animation.core.infiniteRepeatable(
             androidx.compose.animation.core.tween(900), androidx.compose.animation.core.RepeatMode.Reverse))
     val version by repo.epgVersion
-    val epg by produceState(repo.cachedEpg(ch), ch.id, version) { if (value.isNullOrEmpty()) value = repo.epg(ch) }
+    // Se vuelve a leer al cambiar la guía (Elegir guía): antes se quedaba con la vieja
+    val epg by produceState(repo.cachedEpg(ch), ch.id, version) { value = repo.epg(ch) }
     val now = epg?.let { repo.nowPlaying(it) }
     val next = epg?.let { l -> now?.let { repo.nextAfter(l, it) } }
 

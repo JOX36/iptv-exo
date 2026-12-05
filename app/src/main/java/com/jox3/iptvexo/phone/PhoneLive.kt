@@ -338,7 +338,8 @@ private fun ChannelRow(c: Channel, repo: TvRepo, playing: Boolean, favorite: Boo
     val ctx = LocalContext.current
     val version by repo.epgVersion
     val epg by produceState(repo.cachedEpg(c), c.id, version) {
-        if (value.isNullOrEmpty()) { delay(250); value = repo.epg(c) }
+        if (value.isNullOrEmpty()) delay(250)
+        value = repo.epg(c)
     }
     @Suppress("UNUSED_VARIABLE") val rv = com.jox3.iptvexo.tv.data.Reminders.version.intValue
     val now = epg?.let { repo.nowPlaying(it) }
