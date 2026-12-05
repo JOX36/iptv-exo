@@ -1050,7 +1050,7 @@ private fun androidx.compose.foundation.layout.BoxScope.MatchOverlay(repo: TvRep
         var m = runCatching { com.jox3.iptvexo.tv.data.Matches.forChannel(repo, ch) }.getOrNull() ?: return@LaunchedEffect
         match = m
         while (!m.over) {
-            delay(45_000)
+            delay(20_000)   // marcador con menos de ~30 s de atraso
             val f = runCatching { com.jox3.iptvexo.tv.data.Matches.refresh(m) }.getOrNull() ?: continue
             if (f.home.score != m.home.score || f.away.score != m.away.score)
                 goal = "⚽ ¡GOL!  ${f.home.short} ${f.scoreText} ${f.away.short}" + (f.lastGoal.takeIf { it.isNotBlank() }?.let { "\n$it" } ?: "")

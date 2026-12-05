@@ -61,17 +61,23 @@ object Matches {
     val today = mutableStateOf<List<Match>>(emptyList())
     val status = mutableStateOf("")
     @Volatile private var loadedAt = 0L
+    @Volatile private var fullAt = 0L
 
     // ── Marcadores ──
 
     // Con ?dates= ESPN trae los de ese día; sin él, en ligas sin partido hoy trae la última fecha jugada (días atrás)
+    // "_" cambia cada 15 s: así la red de ESPN (CDN) no entrega un marcador guardado de hace minutos
     private fun url(slug: String) = "https://site.api.espn.com/apis/site/v2/sports/soccer/$slug/scoreboard?lang=es&region=co&dates=" +
-        SimpleDateFormat("yyyyMMdd", Locale.ROOT).format(Date())
+        SimpleDateFormat("yyyyMMdd", Locale.ROOT).format(Date()) + "&_=" + (System.currentTimeMillis() / 15_000)
+
+    /** Cada cuánto se refresca el marcador: rápido si hay partidos en juego. */
+    fun refreshEvery(): Long = if (today.value.any { it.live }) 25_000 else 60_000
 
     private fun fetch(l: League): List<Match> {
-        val req = okhttp3.Request.Builder().url(url(l.slug)).header("User-Agent", "Mozilla/5.0 (Linux; Android) JOX3TV").build()
+        val req = okhttp3.Request.Builder().url(url(l.slug)).header("User-Agent", "Mozilla/5.0 (Linux; Android) JOX3TV")
+            .header("Cache-Control", "no-cache").header("Pragma", "no-cache").build()
         val body = com.jox3.iptvexo.NetClient.api().newCall(req).execute().use { r ->
-            if (!r.isSuccessful) return emptyList()
+            if (!r.isSuccessful) throw java.io.IOException("HTTP ${r.code}")
             r.body?.string().orEmpty()
         }
         val events = JSONObject(body).optJSONArray("events") ?: return emptyList()
@@ -142,14 +148,24 @@ object Matches {
 
     /** Carga todas las ligas a la vez (como mucho una vez por minuto). */
     suspend fun load(force: Boolean = false) {
-        if (!force && System.currentTimeMillis() - loadedAt < 55_000 && today.value.isNotEmpty()) return
+        if (!force && System.currentTimeMillis() - loadedAt < 20_000 && today.value.isNotEmpty()) return
         if (today.value.isEmpty()) status.value = "Buscando los partidos de hoy…"
-        val all = withContext(Dispatchers.IO) {
+        // Con partidos en juego: entre cargas completas (cada 2 min) solo se piden las ligas que
+        // tienen algo en juego o por empezar, para que el marcador vaya al día sin gastar datos.
+        val now = System.currentTimeMillis()
+        val hot = today.value.filter { it.live || (it.state == "pre" && it.start * 1000 - now < 10 * 60_000) }.map { it.league }.toSet()
+        val partial = !force && hot.isNotEmpty() && now - fullAt < 120_000
+        val leagues = if (partial) LEAGUES.filter { it in hot } else LEAGUES
+        val got = withContext(Dispatchers.IO) {
             coroutineScope {
-                LEAGUES.map { l -> async { runCatching { fetch(l) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
+                leagues.map { l -> async { l to runCatching { fetch(l) }.getOrNull() } }.awaitAll()
             }
         }
+        val ok = got.filter { it.second != null }.map { it.first }.toSet()
+        val all = got.flatMap { it.second.orEmpty() } +
+            (if (partial) today.value.filter { it.league !in ok } else emptyList())
         loadedAt = System.currentTimeMillis()
+        if (!partial) fullAt = loadedAt
         // Solo lo de hoy (ESPN a veces trae el siguiente partido de la liga, días después)
         val cal = java.util.Calendar.getInstance().apply {
             set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0)
