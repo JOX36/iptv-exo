@@ -55,7 +55,7 @@ jobs:
           gradle $TASK 2>&1 | tee build.log
           # Ramas de prueba: también las pruebas automáticas (detector de intro y créditos…)
           if [ "$TASK" = "assembleDebug" ]; then
-            gradle testDebugUnitTest 2>&1 | tee -a build.log
+            gradle testTvDebugUnitTest 2>&1 | tee -a build.log
             if [ -f app/build/skip-report.txt ]; then sed 's/^/::notice::/' app/build/skip-report.txt; fi
           fi
 
@@ -86,7 +86,11 @@ jobs:
           HEAD_MSG: ${{ github.event.head_commit.message }}
         run: |
           VERSION="1.1.${{ github.run_number }}"
-          cp app/build/outputs/apk/release/app-release.apk "JOX3-TV-$VERSION.apk"
+          # Tres apps del mismo código: JOX3 TV (completa), JOX3 Cine y JOX3 En Vivo.
+          # Cada una se actualiza sola tomando SU apk de esta misma versión.
+          cp app/build/outputs/apk/tv/release/app-tv-release.apk "JOX3-TV-$VERSION.apk"
+          cp app/build/outputs/apk/cine/release/app-cine-release.apk "JOX3-Cine-$VERSION.apk"
+          cp app/build/outputs/apk/envivo/release/app-envivo-release.apk "JOX3-EnVivo-$VERSION.apk"
           # Novedades del aviso: la sección "## Novedades" del PR (en palabras simples).
           # Si no hay, el mensaje del cambio.
           PR_BODY=$(gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/pulls" --jq '.[0].body // ""' 2>/dev/null || true)
@@ -98,3 +102,6 @@ jobs:
             --title "JOX3 TV $VERSION" \
             --notes "${NOTES:-Mejoras y correcciones.}" \
             --target "${{ github.sha }}"
+          # Las otras dos apps se suben DESPUÉS: las versiones viejas de JOX3 TV toman el primer
+          # .apk de la lista, y así siempre encuentran el suyo
+          gh release upload "v$VERSION" "JOX3-Cine-$VERSION.apk" "JOX3-EnVivo-$VERSION.apk"

@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Banner de la pantalla de inicio de Android TV para esta app -->
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android" android:src="@drawable/banner_envivo" android:filter="true" />

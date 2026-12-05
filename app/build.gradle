@@ -26,6 +26,31 @@ android {
         versionName "1.1." + runNumber
     }
 
+    // Tres apps con el mismo código (lo que se arregla en una, se arregla en todas):
+    //  - tv:     JOX3 TV, la app completa de siempre (mismo id: se actualiza encima)
+    //  - cine:   JOX3 Cine, solo películas y series
+    //  - envivo: JOX3 En Vivo, solo canales
+    flavorDimensions = ["app"]
+    productFlavors {
+        tv {
+            dimension "app"
+            buildConfigField "String", "APP_MODE", "\"tv\""
+            resValue "string", "app_name", "JOX3 TV"
+        }
+        cine {
+            dimension "app"
+            applicationIdSuffix ".cine"
+            buildConfigField "String", "APP_MODE", "\"cine\""
+            resValue "string", "app_name", "JOX3 Cine"
+        }
+        envivo {
+            dimension "app"
+            applicationIdSuffix ".envivo"
+            buildConfigField "String", "APP_MODE", "\"envivo\""
+            resValue "string", "app_name", "JOX3 En Vivo"
+        }
+    }
+
     // Keystore de debug FIJO. Sin esto, cada build de GitHub Actions corre en una
     // maquina nueva y Gradle genera un keystore distinto cada vez, obligando a
     // desinstalar la app antes de poder instalar la build siguiente.

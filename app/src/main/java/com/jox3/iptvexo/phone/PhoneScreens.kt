@@ -115,7 +115,7 @@ fun PhoneHome(repo: TvRepo, launcher: PlayerLauncher, onOpenMovie: (Movie) -> Un
         com.jox3.iptvexo.tv.data.Downloads.all(homeCtx).filter { it.status == com.jox3.iptvexo.tv.data.Downloads.Status.DONE }.sortedByDescending { it.ts }.take(20)
     }
     val fresh = com.jox3.iptvexo.tv.ui.rememberFreshImages(repo, remember(resume, becauseList) { resume.map { it.item } + becauseList })
-    val recents = lib.recentChannels.toList()
+    val recents = if (com.jox3.iptvexo.AppMode.cine) emptyList() else lib.recentChannels.toList()
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
         val d = data
@@ -903,7 +903,7 @@ fun PhoneSettings(repo: TvRepo, act: PhoneActivity, account: Account, onAddAccou
                     bgTrailer = !bgTrailer; com.jox3.iptvexo.tv.data.Tmdb.setBackgroundTrailers(sctx, bgTrailer)
                 }
                 PButton("Eliminar esta cuenta", Modifier.fillMaxWidth(), icon = R.drawable.ic_delete, primary = false) { askDelete = true }
-                Text("JOX3 TV ${act.appVersion()}", style = PType.Small, color = Jx.Faint, modifier = Modifier.padding(top = 6.dp))
+                Text("${com.jox3.iptvexo.AppMode.appName} ${act.appVersion()}", style = PType.Small, color = Jx.Faint, modifier = Modifier.padding(top = 6.dp))
                 Text("Las versiones nuevas se instalan solas: la app avisa al abrirse.", style = PType.Small, color = Jx.Faint)
             }
         }
@@ -985,7 +985,7 @@ fun PhoneLogin(accounts: AccountStore, onLogin: (Account) -> Unit, onCancel: (()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (onCancel != null) RoundIcon(R.drawable.ic_back, "Volver", onClick = onCancel)
                 Column {
-                    Text("JOX3 TV", style = PType.Hero, color = Jx.Accent)
+                    Text(com.jox3.iptvexo.AppMode.appName, style = PType.Hero, color = Jx.Accent)
                     Text("En vivo · Películas · Series", style = PType.Body, color = Jx.Muted)
                 }
             }

@@ -30,8 +30,9 @@ object Jx {
     val TextSoft = Color(0xFFC9D8E2)
     val Muted = Color(0xFF9DB3C2)
     val Faint = Color(0xFF7F95A5)
-    val Accent = Color(0xFF00D4FF)
-    val OnAccent = Color(0xFF04121A)
+    // JOX3 Cine va en rojo cine; JOX3 TV y En Vivo en cian
+    val Accent = if (com.jox3.iptvexo.AppMode.cine) Color(0xFFFF4D5E) else Color(0xFF00D4FF)
+    val OnAccent = if (com.jox3.iptvexo.AppMode.cine) Color(0xFFFFFFFF) else Color(0xFF04121A)
     val Live = Color(0xFFFF5A4E)
     val Gold = Color(0xFFFFC861)
     val Ok = Color(0xFF7CF29A)

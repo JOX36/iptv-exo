@@ -68,6 +68,15 @@ private enum class Tab(val label: String, @DrawableRes val icon: Int) {
     Search("Buscar", R.drawable.tv_ic_search),
 }
 
+/** Cada app muestra solo sus pestañas; JOX3 En Vivo arranca en los canales. */
+private fun Tab.allowed() = when (this) {
+    Tab.Home -> !com.jox3.iptvexo.AppMode.live
+    Tab.Live -> !com.jox3.iptvexo.AppMode.cine
+    Tab.Movies, Tab.Series -> !com.jox3.iptvexo.AppMode.live
+    Tab.Search -> true
+}
+private val homeTab: Tab get() = if (com.jox3.iptvexo.AppMode.live) Tab.Live else Tab.Home
+
 /** Pantallas que se abren encima de la pestaña actual. */
 private sealed interface Page {
     data class MovieDetail(val movie: Movie) : Page
@@ -224,7 +233,7 @@ private fun PhoneShell(
         vod.player?.let { it.volume = 0f; it.pause() }
     }
 
-    var tab by remember { mutableStateOf(Tab.Home) }
+    var tab by remember { mutableStateOf(homeTab) }
     val pages = remember { mutableStateListOf<Page>() }
     // Fuera de En vivo el canal se corta (salvo que se esté viendo a pantalla completa)
     LaunchedEffect(tab) { if (tab != Tab.Live) live.stop() }
@@ -328,7 +337,7 @@ private fun PhoneShell(
             vod.open -> vod.close()
             pages.isNotEmpty() -> pages.removeAt(pages.lastIndex)
             tab == Tab.Live && backTab != null -> { tab = backTab!!; backTab = null }
-            tab != Tab.Home -> tab = Tab.Home
+            tab != homeTab -> tab = homeTab
             else -> act.finish()
         }
     }
@@ -403,7 +412,7 @@ private fun PhoneShell(
                                 if (r.kind == "series") openSeries(r.id, r.name, r.image)
                                 else openMovie(Movie(r.id, r.name, r.image, "", r.ext, r.categoryId, 0L))
                             },
-                            onClose = { because = null; pages.clear(); tab = Tab.Home })
+                            onClose = { because = null; pages.clear(); tab = homeTab })
                     }
                     page is Page.MovieDetail -> key(page.movie.id) {
                         PhoneMovieDetail(repo, launcher, page.movie, onOpenMovie = ::openMovie) { pages.removeAt(pages.lastIndex) }
@@ -495,7 +504,7 @@ private fun BottomBar(current: Tab, onSelect: (Tab) -> Unit) {
         Modifier.fillMaxWidth().background(Jx.Rail).height(64.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Tab.values().forEach { t ->
+        Tab.values().filter { it.allowed() }.forEach { t ->
             val sel = t == current
             Column(
                 Modifier.weight(1f).height(64.dp).clickable { onSelect(t) },

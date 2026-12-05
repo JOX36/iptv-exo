@@ -126,7 +126,7 @@ fun LoginScreen(accounts: AccountStore, onLogin: (Account) -> Unit) {
 
         // ── Formulario ──
         Column(Modifier.width(380.dp).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
-            Text("JOX3 TV", style = Type.Hero, color = Jx.Accent)
+            Text(com.jox3.iptvexo.AppMode.appName, style = Type.Hero, color = Jx.Accent)
             Text("Live · Películas · Series", style = Type.Body, color = Jx.Muted)
             Spacer(Modifier.height(28.dp))
             TvTextField("Servidor", host, { host = it }, Modifier.fillMaxWidth().focusRequester(firstReq),

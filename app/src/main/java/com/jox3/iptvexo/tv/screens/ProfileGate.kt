@@ -244,7 +244,7 @@ private fun PickScreen(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Txt("JOX3", 22, Jx.Accent, display = true)
             Spacer(Modifier.width(6.dp))
-            Txt("TV", 22, Jx.Text, display = true)
+            Txt(com.jox3.iptvexo.AppMode.brand, 22, Jx.Text, display = true)
         }
         Spacer(Modifier.height(if (tv) 24.dp else 36.dp))
         Txt(if (manage) "Administrar perfiles" else "¿Quién está viendo?", if (tv) 34 else 30, Jx.Text, display = true)
