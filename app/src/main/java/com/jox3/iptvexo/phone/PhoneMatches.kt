@@ -70,9 +70,9 @@ fun PhoneMatches(repo: TvRepo, onPlay: (List<Channel>, Int) -> Unit) {
                 Text(league.name.uppercase(Locale("es")), style = PType.Eyebrow, color = Neon, modifier = Modifier.padding(top = 8.dp))
             }
             items(ms, key = { "m" + it.id }) { m ->
-                MatchCard(m, repo) { chans ->
-                    if (chans.isEmpty()) note = "No encontré el canal de ${m.home.short} vs ${m.away.short} en tus listas."
-                    else { note = ""; onPlay(chans, 0) }
+                MatchCard(m, repo) { f ->
+                    if (f.channels.isEmpty()) note = "No encontré el canal de ${m.home.short} vs ${m.away.short} en tus listas."
+                    else { note = ""; onPlay(f.channels, 0) }
                 }
             }
         }
@@ -80,13 +80,14 @@ fun PhoneMatches(repo: TvRepo, onPlay: (List<Channel>, Int) -> Unit) {
 }
 
 @Composable
-private fun MatchCard(m: Matches.Match, repo: TvRepo, onOpen: (List<Channel>) -> Unit) {
-    val chans by produceState<List<Channel>?>(null, m.id, repo.api.account.key) {
-        value = runCatching { Matches.channelsFor(repo, m) }.getOrDefault(emptyList())
+private fun MatchCard(m: Matches.Match, repo: TvRepo, onOpen: (Matches.Found) -> Unit) {
+    val found by produceState<Matches.Found?>(null, m.id, repo.api.account.key) {
+        value = runCatching { Matches.channelsFor(repo, m) }.getOrDefault(Matches.Found.NONE)
     }
+    val chans = found?.channels
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (m.live) Color(0xFF0E1C26) else Jx.Surface)
-            .clickable { onOpen(chans.orEmpty()) }.padding(horizontal = 12.dp, vertical = 10.dp)
+            .clickable { onOpen(found ?: Matches.Found.NONE) }.padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (m.live) Text(m.whenText(), style = PType.Tiny, color = Color.White,
@@ -109,9 +110,10 @@ private fun MatchCard(m: Matches.Match, repo: TvRepo, onOpen: (List<Channel>) ->
         val line = when {
             c == null -> "Buscando el canal en tus listas…"
             c.isEmpty() -> "No aparece en tus listas" + (m.broadcasts.firstOrNull()?.let { " · lo pasa $it" } ?: "")
-            else -> "En tus listas: " + c.first().name + (if (c.size > 1) " · ${c.size} opciones" else "")
+            found?.sure == true -> "En tus listas: " + c.first().name + (if (c.size > 1) " · ${c.size} opciones" else "")
+            else -> "No está en la guía · posibles: " + c.take(2).joinToString(", ") { it.name } + (if (c.size > 2) " y ${c.size - 2} más" else "")
         }
-        Text(line, style = PType.Small, color = if (c.isNullOrEmpty()) Jx.Faint else Color(0xFF9FE1CB),
+        Text(line, style = PType.Small, color = if (c.isNullOrEmpty()) Jx.Faint else if (found?.sure == true) Color(0xFF9FE1CB) else Jx.Gold,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
         if (m.live && m.lastGoal.isNotBlank())
             Text("⚽ " + m.lastGoal, style = PType.Small, color = Jx.Gold, maxLines = 1, overflow = TextOverflow.Ellipsis)

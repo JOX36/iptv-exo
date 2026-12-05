@@ -183,49 +183,79 @@ object Matches {
 
     private fun word(term: String) = Regex("(?<![a-z0-9])" + Regex.escape(term) + "(?![a-z0-9+])")
 
-    private val found = HashMap<String, Pair<Long, List<Channel>>>()
+    /**
+     * Canales encontrados para un partido. [sure] = la guía de programación dice que lo pasan;
+     * si no, son solo "posibles" (canales que suelen pasar esa liga).
+     */
+    class Found(val channels: List<Channel>, val sure: Boolean) {
+        companion object { val NONE = Found(emptyList(), false) }
+    }
 
-    /** Canales de tus listas que pasan el partido (los más seguros primero; vacía si no aparece). */
-    suspend fun channelsFor(repo: TvRepo, m: Match): List<Channel> {
-        val key = repo.api.account.key + "|" + m.id
-        synchronized(found) { found[key] }?.let { (t, l) -> if (System.currentTimeMillis() - t < 10 * 60_000) return l }
-        val idx = repo.peekIndex() ?: runCatching { repo.searchIndex() }.getOrNull() ?: return emptyList()
-        val out = LinkedHashMap<String, Channel>()
-        // 1) La guía: programa a esa hora que nombra a los equipos
+    private val found = HashMap<String, Pair<Long, Found>>()
+
+    /** Programas de la guía, ahora o a la hora del partido, que nombran a LOS DOS equipos. */
+    private fun guideHits(m: Match, keys: Set<String>?): List<String> {
+        val h = teamTerms(m.home).map(::word); val a = teamTerms(m.away).map(::word)
+        if (h.isEmpty() || a.isEmpty()) return emptyList()
+        val from = m.start - 20 * 60; val to = m.start + 110 * 60
+        val res = LinkedHashSet<String>()
+        for (c in ExternalEpg.channels()) {
+            if (keys != null && c.key !in keys) continue
+            for (p in c.progs) {
+                if (p.stop <= from || p.start >= to) continue
+                val t = fold(p.title + " " + p.episode)
+                if (h.any { it.containsMatchIn(t) } && a.any { it.containsMatchIn(t) }) { res += c.key; break }
+            }
+        }
+        return res.toList()
+    }
+
+    /** Canales de tus listas que pasan el partido. */
+    suspend fun channelsFor(repo: TvRepo, m: Match): Found {
+        val acc = repo.api.account.key
+        val key = acc + "|" + m.id
+        synchronized(found) { found[key] }?.let { (t, f) -> if (System.currentTimeMillis() - t < 10 * 60_000) return f }
+        val idx = repo.peekIndex() ?: runCatching { repo.searchIndex() }.getOrNull() ?: return Found.NONE
+        // 1) La guía: un programa a esa hora que nombra a los dos equipos
         if (ExternalEpg.isReady()) {
             val byGuide = runCatching { Today.serverChannels(repo) }.getOrDefault(emptyMap())
-            val hits = withContext(Dispatchers.Default) {
-                val h = teamTerms(m.home).map(::word); val a = teamTerms(m.away).map(::word)
-                val from = m.start - 20 * 60; val to = m.start + 110 * 60
-                val res = ArrayList<Pair<Int, String>>()
-                for (c in ExternalEpg.channels()) {
-                    if (c.key !in byGuide) continue
-                    for (p in c.progs) {
-                        if (p.stop <= from || p.start >= to) continue
-                        val t = fold(p.title + " " + p.episode)
-                        val n = (if (h.any { it.containsMatchIn(t) }) 1 else 0) + (if (a.any { it.containsMatchIn(t) }) 1 else 0)
-                        if (n > 0) res += n to c.key
-                    }
-                }
-                val both = res.filter { it.first == 2 }
-                (both.ifEmpty { res }).sortedByDescending { it.first }.map { it.second }.distinct()
+            val hits = withContext(Dispatchers.Default) { guideHits(m, byGuide.keys) }
+            val sure = hits.mapNotNull { byGuide[it] }.distinctBy { it.id }.take(8)
+            if (sure.isNotEmpty()) {
+                val f = Found(sure, true)
+                synchronized(found) { found[key] = System.currentTimeMillis() to f }
+                return f
             }
-            hits.forEach { k -> byGuide[k]?.let { ch -> out.putIfAbsent(ch.id, ch) } }
         }
-        // 2) Por el nombre del canal que lo transmite
+        // 2) Posibles: canales que suelen pasar la liga, menos los que según la guía dan OTRO partido
+        val busy = synchronized(found) {
+            found.filter { (k, v) -> k.startsWith("$acc|") && k != key && v.second.sure }.values
+                .flatMap { it.second.channels }.map { it.id }.toSet()
+        }
+        val out = LinkedHashMap<String, Channel>()
         val names = (m.broadcasts + m.league.channels).map { fold(it) }.filter { it.length >= 3 }.distinct()
         if (names.isNotEmpty()) withContext(Dispatchers.Default) {
             val folded = idx.channels.map { it to fold(it.name) }
             for (n in names.map(::word)) {
                 for ((c, f) in folded) {
                     if (out.size >= 8) break
-                    if (n.containsMatchIn(f)) out.putIfAbsent(c.id, c)
+                    if (c.id !in busy && n.containsMatchIn(f)) out.putIfAbsent(c.id, c)
                 }
             }
         }
-        val list = out.values.take(8)
-        synchronized(found) { found[key] = System.currentTimeMillis() to list }
-        return list
+        val f = Found(out.values.take(8), false)
+        synchronized(found) { found[key] = System.currentTimeMillis() to f }
+        return f
+    }
+
+    /** Para "Elegir guía": guías cuyo programa de ahora es un partido en juego ("⚽ Nacional vs Millonarios"). */
+    fun guidesNow(): List<Pair<String, String>> {
+        if (!ExternalEpg.isReady()) return emptyList()
+        val out = ArrayList<Pair<String, String>>()
+        for (m in today.value.filter { it.live }) {
+            guideHits(m, null).forEach { out += it to "${m.home.short} vs ${m.away.short}" }
+        }
+        return out.distinctBy { it.first }.take(12)
     }
 
     /** El partido en juego que se está viendo en este canal (para el marcador de la Cabina). */
@@ -234,7 +264,7 @@ object Matches {
         val live = today.value.filter { it.live }
         if (live.isEmpty()) return null
         synchronized(found) {
-            return live.firstOrNull { m -> found[acc + "|" + m.id]?.second?.any { it.id == ch.id } == true }
+            return live.firstOrNull { m -> found[acc + "|" + m.id]?.second?.let { f -> f.sure && f.channels.any { it.id == ch.id } } == true }
         }
     }
 
@@ -243,7 +273,8 @@ object Matches {
         onChannel(repo, ch)?.let { return it }
         runCatching { load() }
         for (m in today.value.filter { it.live }) {
-            if (runCatching { channelsFor(repo, m) }.getOrDefault(emptyList()).any { it.id == ch.id }) return m
+            val f = runCatching { channelsFor(repo, m) }.getOrDefault(Found.NONE)
+            if (f.sure && f.channels.any { it.id == ch.id }) return m
         }
         return null
     }
@@ -252,8 +283,8 @@ object Matches {
     suspend fun liveNowChannels(repo: TvRepo): List<Channel>? {
         runCatching { load() }
         for (m in today.value.filter { it.live }) {
-            val chans = runCatching { channelsFor(repo, m) }.getOrDefault(emptyList())
-            if (chans.isNotEmpty()) return chans
+            val f = runCatching { channelsFor(repo, m) }.getOrDefault(Found.NONE)
+            if (f.sure && f.channels.isNotEmpty()) return f.channels
         }
         return null
     }

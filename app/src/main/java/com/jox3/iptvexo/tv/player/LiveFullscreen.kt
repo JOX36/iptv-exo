@@ -785,11 +785,28 @@ private fun GuidePickPanel(repo: TvRepo, ch: com.jox3.iptvexo.tv.data.Channel, r
         if (list == null) { Text("Buscando guías parecidas…", style = Type.Small, color = Jx.Muted); return@PanelBox }
         Text("Si la guía no corresponde al canal, elige la correcta. Queda guardado.", style = Type.Small, color = Jx.Muted)
         list.forEachIndexed { i, c ->
-            ChoiceRow(c.label, c.selected, if (i == 0) Modifier.focusRequester(req) else Modifier) { repo.chooseGuide(ch, c.key) }
+            GuideChoiceRow(c, if (i == 0) Modifier.focusRequester(req) else Modifier) { repo.chooseGuide(ch, c.key) }
         }
     }
 }
 
+
+/** Una guía para elegir, completa: nombre, lo que dan ahora y lo que sigue (sin cortar). */
+@Composable
+private fun GuideChoiceRow(c: TvRepo.GuideChoice, modifier: Modifier, onClick: () -> Unit) {
+    FocusSurface(onClick = onClick, modifier = modifier.fillMaxWidth(), focusedScale = 1.02f,
+        focusedContainer = Color(0xCC152131)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                if (c.match.isNotBlank()) Text("⚽ Dando ahora: ${c.match}", style = Type.Small, color = Jx.Gold)
+                Text(c.name, style = Type.Label, color = if (c.selected) Jx.Accent else Jx.Text)
+                if (c.now.isNotBlank()) Text("Ahora: ${c.now}", style = Type.Small, color = Jx.TextSoft)
+                if (c.next.isNotBlank()) Text("Luego: ${c.next}", style = Type.Small, color = Jx.Muted)
+            }
+            if (c.selected) JxIcon(R.drawable.tv_ic_check, 16.dp, Jx.Ok, "Seleccionado")
+        }
+    }
+}
 
 /** Guía del canal: lo que dan ahora y lo que sigue (como en el celular). */
 @Composable
