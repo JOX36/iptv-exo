@@ -110,8 +110,13 @@ public final class Updater {
                 JSONObject rel;
                 try (Response resp = NetClient.api().newCall(req).execute()) {
                     if (resp.code() == 404) throw new IllegalStateException("Aún no hay versiones publicadas");
-                    if (!resp.isSuccessful() || resp.body() == null) throw new IllegalStateException("HTTP " + resp.code());
-                    rel = new JSONObject(resp.body().string());
+                    if (resp.isSuccessful() && resp.body() != null) {
+                        rel = new JSONObject(resp.body().string());
+                    } else {
+                        // 403/429: GitHub limita a 60 consultas por hora por internet de la casa
+                        // (TV box + celulares + las 3 apps). Se usa la página pública, sin límite.
+                        rel = latestWithoutApi(resp.code());
+                    }
                 }
                 prefs.edit().putLong("last_check", System.currentTimeMillis()).apply();
 
@@ -149,6 +154,34 @@ public final class Updater {
                 busy = false;
             }
         });
+    }
+
+    /**
+     * Plan B sin la API: github.com/.../releases/latest redirige a /releases/tag/vX.Y.Z,
+     * y el instalador de cada app tiene nombre fijo (JOX3-TV-, JOX3-Cine-, JOX3-EnVivo- + versión).
+     */
+    private JSONObject latestWithoutApi(int apiCode) throws Exception {
+        OkHttpClient noRedirect = NetClient.api().newBuilder().followRedirects(false).followSslRedirects(false).build();
+        Request req = new Request.Builder()
+                .url("https://github.com/" + REPO + "/releases/latest")
+                .header("User-Agent", "JOX3-TV-Updater")
+                .build();
+        String tag;
+        try (Response resp = noRedirect.newCall(req).execute()) {
+            String loc = resp.header("Location", "");
+            Matcher m = Pattern.compile("/releases/tag/([^/?#]+)").matcher(loc == null ? "" : loc);
+            if (!m.find()) throw new IllegalStateException("HTTP " + apiCode);
+            tag = m.group(1);
+        }
+        String version = tag.replaceFirst("^[vV]", "");
+        JSONObject asset = new JSONObject();
+        asset.put("name", AppMode.apkPrefix + version + ".apk");
+        asset.put("browser_download_url", "https://github.com/" + REPO + "/releases/download/" + tag + "/" + AppMode.apkPrefix + version + ".apk");
+        JSONObject rel = new JSONObject();
+        rel.put("tag_name", tag);
+        rel.put("assets", new JSONArray().put(asset));
+        rel.put("body", "");
+        return rel;
     }
 
     /** Número de compilación: el tercer número de "1.1.57" (crece con cada versión). */
