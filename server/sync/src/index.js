@@ -65,6 +65,7 @@ export default {
       if (url.pathname === "/v1/ai/skip" && req.method === "POST") return await aiSkip(req, env);
       if (url.pathname === "/v1/logos" && req.method === "POST") return await logosGet(req, env);
       if (url.pathname === "/v1/segments" && req.method === "GET") return await segmentsGet(url, ctx);
+      if (url.pathname === "/v1/tvco" && req.method === "GET") return await tvColombia(url, ctx);
       // Puntajes de estabilidad compartidos (ver stab.js)
       if (url.pathname === "/v1/errors" && req.method === "POST") return await errorsPost(req, env);
       if (url.pathname === "/v1/stab" && req.method === "POST") return await stabPost(req, env);
@@ -564,4 +565,58 @@ async function errorsPost(req, env) {
   if (!stmts.length) return json({ error: "items" }, 400);
   await env.DB.batch(stmts);
   return json({ ok: true, n: stmts.length });
+}
+
+// ── ⚽ Partidos de hoy: en qué canal los pasan en Colombia ──
+// Sale de la programación de TV de FotMob para Colombia (va dentro de su página, en __NEXT_DATA__).
+// Se guarda 15 minutos en la caché de Cloudflare (sin D1). La app recibe una lista corta:
+// { at, src, matches: [{ t: "2026-12-05T20:00:00Z", h: "Barcelona", a: "Celta", l: "LaLiga", ch: ["ESPN 2", "Disney+ Premium"] }] }
+export function parseFotmobTv(html, cc = "co") {
+  const i = html.indexOf('<script id="__NEXT_DATA__"');
+  if (i < 0) return null;
+  const a = html.indexOf(">", i) + 1;
+  const b = html.indexOf("</script>", a);
+  if (a <= 0 || b < 0) return null;
+  const d = JSON.parse(html.slice(a, b));
+  const fb = (((d || {}).props || {}).pageProps || {}).fallback || {};
+  const groups = fb["tvguide-groups:" + cc] || {};
+  const out = [];
+  for (const day of Object.keys(groups)) {
+    for (const g of groups[day] || []) {
+      for (const m of g.matches || []) {
+        const ch = (m.channels || []).map((c) => String(c.name || "").trim()).filter(Boolean);
+        if (!m.home || !m.away || !m.utcTime) continue;
+        out.push({ t: String(m.utcTime).replace(".000Z", "Z"), h: m.home.name, a: m.away.name, l: m.leagueName || g.leagueName || "", ch });
+      }
+    }
+  }
+  return out;
+}
+
+async function tvColombia(url, ctx) {
+  const head = { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=300" };
+  const cacheKey = new Request("https://cache.jox3/tvco/v1");
+  const cache = caches.default;
+  if (url.searchParams.get("fresh") !== "1") {
+    const hit = await cache.match(cacheKey);
+    if (hit) return new Response(hit.body, { headers: head });
+  }
+  let out = { at: Date.now(), src: "fotmob", matches: [] };
+  try {
+    const r = await fetch("https://www.fotmob.com/es/tv-guide/co", {
+      headers: {
+        "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+        "accept-language": "es-CO,es;q=0.9",
+      },
+    });
+    out.st = r.status;
+    if (r.ok) out.matches = parseFotmobTv(await r.text()) || [];
+  } catch (e) {
+    out.why = String(e).slice(0, 160);
+  }
+  const body = JSON.stringify(out);
+  // Si falló, se guarda solo 2 minutos para reintentar pronto
+  const ttl = out.matches.length ? 900 : 120;
+  ctx.waitUntil(cache.put(cacheKey, new Response(body, { headers: { ...head, "cache-control": `public, max-age=${ttl}` } })));
+  return new Response(body, { headers: head });
 }

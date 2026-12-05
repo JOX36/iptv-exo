@@ -6,41 +6,23 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - name: Probar fuentes
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Probar parseo
         run: |
-          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
-          probe() { echo "=== $1"; curl -sL -A "$UA" -H "Accept-Language: es-CO,es" -o /tmp/p -w "status=%{http_code} size=%{size_download}\n" "$1"; }
-          probe "https://www.fotmob.com/es/tv-guide/co"
-          grep -o '__NEXT_DATA__' /tmp/p | head -1
-          python3 - <<'PY'
-          import re,json
-          s=open('/tmp/p',encoding='utf-8',errors='ignore').read()
-          m=re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>',s,re.S)
-          if m:
-              d=json.loads(m.group(1))
-              def walk(o,path,depth=0):
-                  if depth>7: return
-                  if isinstance(o,dict):
-                      for k,v in list(o.items())[:30]:
-                          if any(x in k.lower() for x in ('tv','station','channel','broadcast','listing')):
-                              print(path+'/'+k, str(v)[:400])
-                          walk(v,path+'/'+k,depth+1)
-                  elif isinstance(o,list):
-                      for i,v in enumerate(o[:3]): walk(v,path+f'[{i}]',depth+1)
-              walk(d,'')
-          print('ESPN count', s.count('ESPN'), 'Win', s.count('Win Sports'))
-          i=s.find('ESPN 2'); print(s[max(0,i-600):i+300] if i>=0 else 'no ESPN 2')
-          PY
-          probe "https://www.fotmob.com/api/tvlistings?countryCode=CO"; head -c 600 /tmp/p; echo
-          probe "https://www.fotmob.com/api/tvguide?countryCode=CO"; head -c 600 /tmp/p; echo
-          probe "https://www.colombia.com/futbol/partidos-hoy/"
-          python3 - <<'PY'
-          import re
-          s=open('/tmp/p',encoding='utf-8',errors='ignore').read()
-          t=re.sub(r'<script.*?</script>|<style.*?</style>','',s,flags=re.S)
-          t=re.sub(r'<[^>]+>','\n',t); t=re.sub(r'\n\s*\n+','\n',t)
-          i=t.find('CANAL'); print(t[max(0,i-1500):i+2500])
-          i=s.find('CANAL'); print('----RAW----'); print(s[max(0,i-2500):i+600])
-          PY
-          probe "https://www.futbolred.com/partidos-de-hoy"
-          grep -o -i 'canal[^<]\{0,80\}' /tmp/p | head -10
+          curl -sL -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36" -H "Accept-Language: es-CO,es" -o /tmp/p "https://www.fotmob.com/es/tv-guide/co"
+          python3 -c "
+          import re;s=open('server/sync/src/index.js').read();i=s.index('export function parseFotmobTv');j=s.index('async function tvColombia');open('/tmp/f.mjs','w').write(s[i:j])"
+          cat > /tmp/t.mjs <<'JS'
+          import { parseFotmobTv } from '/tmp/f.mjs';
+          import fs from 'fs';
+          const h = fs.readFileSync('/tmp/p','utf8');
+          const t0 = performance.now(); const m = parseFotmobTv(h); const dt = performance.now()-t0;
+          console.log('ms', dt.toFixed(1), 'count', m.length, 'json bytes', JSON.stringify(m).length);
+          const want = ['Barcelona','Brentford','Bucaramanga','Cali'];
+          for (const x of m) if (want.some(w => (x.h+x.a).includes(w))) console.log(JSON.stringify(x));
+          const chans = {}; for (const x of m) for (const c of x.ch) chans[c]=(chans[c]||0)+1;
+          console.log(JSON.stringify(Object.entries(chans).sort((a,b)=>b[1]-a[1]).slice(0,40)));
+          JS
+          node /tmp/t.mjs
