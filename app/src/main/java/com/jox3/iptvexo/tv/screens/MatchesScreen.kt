@@ -83,9 +83,10 @@ fun MatchesScreen(repo: TvRepo) {
                 Text(league.name.uppercase(Locale("es")), style = Type.Eyebrow, color = Neon, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
             }
             items(ms, key = { "m" + it.id }) { m ->
-                MatchRow(repo, m) { chans ->
-                    if (chans.isEmpty()) note = "No encontré el canal de ${m.home.short} vs ${m.away.short} en tus listas. Búscalo en En vivo."
-                    else { note = ""; player.playFullscreen(chans, 0, "⚽ ${m.home.short} vs ${m.away.short}") }
+                MatchRow(repo, m) { f ->
+                    if (f.channels.isEmpty()) note = "No encontré el canal de ${m.home.short} vs ${m.away.short} en tus listas. Búscalo en En vivo."
+                    else { note = ""; player.playFullscreen(f.channels, 0,
+                        (if (f.sure) "⚽ " else "⚽ Posibles · ") + "${m.home.short} vs ${m.away.short}") }
                 }
             }
         }
@@ -93,12 +94,13 @@ fun MatchesScreen(repo: TvRepo) {
 }
 
 @Composable
-private fun MatchRow(repo: TvRepo, m: Matches.Match, onOpen: (List<Channel>) -> Unit) {
-    val chans by produceState<List<Channel>?>(null, m.id, repo.api.account.key) {
-        value = runCatching { Matches.channelsFor(repo, m) }.getOrDefault(emptyList())
+private fun MatchRow(repo: TvRepo, m: Matches.Match, onOpen: (Matches.Found) -> Unit) {
+    val found by produceState<Matches.Found?>(null, m.id, repo.api.account.key) {
+        value = runCatching { Matches.channelsFor(repo, m) }.getOrDefault(Matches.Found.NONE)
     }
+    val chans = found?.channels
     FocusSurface(
-        onClick = { onOpen(chans.orEmpty()) },
+        onClick = { onOpen(found ?: Matches.Found.NONE) },
         modifier = Modifier.fillMaxWidth(),
         container = if (m.live) Color(0xFF0E1C26) else Jx.Surface,
         focusedScale = 1.02f,
@@ -121,12 +123,14 @@ private fun MatchRow(repo: TvRepo, m: Matches.Match, onOpen: (List<Channel>) -> 
                 Text(m.away.short, style = Type.H2, color = if (m.over) Jx.Muted else Jx.Text,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             }
+            val sure = found?.sure == true
             val line = when {
                 chans == null -> "Buscando el canal en tus listas…"
-                chans!!.isEmpty() -> "No aparece en tus listas" + (m.broadcasts.firstOrNull()?.let { " · lo pasa $it" } ?: "")
-                else -> "En tus listas: " + chans!!.first().name + (if (chans!!.size > 1) " · ${chans!!.size} opciones" else "")
+                chans.isEmpty() -> "No aparece en tus listas" + (m.broadcasts.firstOrNull()?.let { " · lo pasa $it" } ?: "")
+                sure -> "En tus listas: " + chans.first().name + (if (chans.size > 1) " · ${chans.size} opciones" else "")
+                else -> "No está en la guía · posibles: " + chans.take(2).joinToString(", ") { it.name } + (if (chans.size > 2) " y ${chans.size - 2} más" else "")
             }
-            Text(line, style = Type.Small, color = if (chans.isNullOrEmpty()) Jx.Faint else Color(0xFF9FE1CB),
+            Text(line, style = Type.Small, color = if (chans.isNullOrEmpty()) Jx.Faint else if (sure) Color(0xFF9FE1CB) else Jx.Gold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 74.dp, top = 3.dp))
             if (m.live && m.lastGoal.isNotBlank())
                 Text("⚽ " + m.lastGoal, style = Type.Small, color = Jx.Gold, maxLines = 1, overflow = TextOverflow.Ellipsis,

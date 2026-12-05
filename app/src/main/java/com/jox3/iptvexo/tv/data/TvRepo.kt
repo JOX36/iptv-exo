@@ -121,19 +121,29 @@ class TvRepo(private val context: android.content.Context, val api: XtreamApi, v
         ch.archiveDays > 0 && p.start < now - 60_000 && p.start > now - ch.archiveDays * 86_400_000L
 
     // ── Elegir la guía de un canal a mano ──
-    class GuideChoice(val key: String, val label: String, val selected: Boolean)
+    class GuideChoice(val key: String, val label: String, val selected: Boolean,
+                      val name: String = label, val now: String = "", val next: String = "", val match: String = "")
 
-    /** "Automática", las guías más parecidas (con lo que dan ahora) y "Sin guía". */
     suspend fun guideChoices(ch: Channel): List<GuideChoice> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
         val manual = ExternalEpg.manualFor(context, ch.name)
         val now = System.currentTimeMillis() / 1000
+        val byKey = ExternalEpg.channels().associateBy { it.key }
+        fun choice(c: ExternalEpg.Chan, match: String = ""): GuideChoice {
+            val cur = c.progs.firstOrNull { now in it.start until it.stop }
+            val nxt = c.progs.firstOrNull { it.start >= (cur?.stop ?: now) }
+            val name = ExternalEpg.displayName(c) + " · " + ExternalEpg.sourceName(c)
+            val nowT = cur?.let { (it.title + (it.episode.takeIf { e -> e.isNotBlank() }?.let { e -> " — $e" } ?: "")) }.orEmpty()
+            val nextT = nxt?.let { java.text.SimpleDateFormat("h:mm a", java.util.Locale("es")).format(java.util.Date(it.start * 1000)) + " " + it.title }.orEmpty()
+            val label = (if (match.isNotBlank()) "⚽ " else "") + name +
+                (if (nowT.isNotBlank()) "\nAhora: $nowT" else "") + (if (nextT.isNotBlank()) "\nLuego: $nextT" else "")
+            return GuideChoice(c.key, label, manual == c.key, name, nowT, nextT, match)
+        }
         buildList {
             add(GuideChoice("", "Automática (la que elige la app)", manual.isEmpty()))
-            ExternalEpg.candidates(ch.name).forEach { c ->
-                val cur = c.progs.firstOrNull { now in it.start until it.stop }
-                add(GuideChoice(c.key, ExternalEpg.displayName(c) + " · " + ExternalEpg.sourceName(c) +
-                    (cur?.let { " — Ahora: ${it.title}" } ?: ""), manual == c.key))
-            }
+            // ⚽ Guías que ahora mismo dan un partido en juego (para arreglar el canal del partido)
+            val seen = HashSet<String>()
+            Matches.guidesNow().forEach { (k, label) -> byKey[k]?.let { c -> if (seen.add(k)) add(choice(c, label)) } }
+            ExternalEpg.candidates(ch.name, limit = 30).forEach { c -> if (seen.add(c.key)) add(choice(c)) }
             add(GuideChoice("none", "Este canal no tiene guía", manual == "none"))
         }
     }
