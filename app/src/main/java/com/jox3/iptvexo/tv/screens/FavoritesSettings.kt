@@ -55,7 +55,7 @@ import java.util.Locale
 fun FavoritesScreen(repo: TvRepo, nav: Nav, host: TvHost) {
     val player = LocalLive.current
     val lib = repo.library
-    val favs = lib.favorites.toList()
+    val favs = lib.favorites.toList().filter { com.jox3.iptvexo.AppMode.allowsKind(it.kind) }
     val live = favs.filter { it.kind == "live" }
     val movies = favs.filter { it.kind == "movie" }
     val series = favs.filter { it.kind == "series" }
@@ -229,7 +229,7 @@ fun SettingsScreen(repo: TvRepo, host: TvHost, account: Account, onLogout: () ->
                 bgTrailer = !bgTrailer; com.jox3.iptvexo.tv.data.Tmdb.setBackgroundTrailers(sctx, bgTrailer)
             }, Modifier.fillMaxWidth())
             Text("En la ficha de las películas, el tráiler oficial se ve sin sonido detrás del título.", style = Type.Small, color = Jx.Faint)
-            Text("JOX3 TV ${host.appVersion()}", style = Type.Small, color = Jx.Faint, modifier = Modifier.padding(top = 8.dp))
+            Text("${com.jox3.iptvexo.AppMode.appName} ${host.appVersion()}", style = Type.Small, color = Jx.Faint, modifier = Modifier.padding(top = 8.dp))
             Text("Las versiones nuevas se instalan solas: la app avisa al abrirse.", style = Type.Small, color = Jx.Faint)
         }
     }

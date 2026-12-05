@@ -132,6 +132,8 @@ class XtreamApi(val account: Account) {
 
     // ── Catálogo ──
     suspend fun categories(section: Section): List<Category> = withContext(Dispatchers.Default) {
+        // JOX3 Cine no carga canales y JOX3 En Vivo no carga películas ni series
+        if (!com.jox3.iptvexo.AppMode.allows(section)) return@withContext emptyList()
         if (isM3u) return@withContext if (section != Section.LIVE) emptyList()
             else M3uLists.parsed(account).groups.map { g -> Category(M3uLists.groupId(g), Names.category(g), g) }
                 .also { list -> list.forEach { liveCatNames[it.id] = it.raw } }
@@ -143,6 +145,7 @@ class XtreamApi(val account: Account) {
     }
 
     suspend fun channels(categoryId: String? = null): List<Channel> {
+        if (!com.jox3.iptvexo.AppMode.allows(Section.LIVE)) return emptyList()
         if (isM3u) return withContext(Dispatchers.Default) {
             val list = M3uLists.parsed(account).entries.mapIndexed { i, (id, e) ->
                 Channel(id, Names.channel(e.name), e.logo, M3uLists.groupId(e.group), i + 1, epgId = e.epg)
@@ -176,6 +179,7 @@ class XtreamApi(val account: Account) {
     }
 
     suspend fun movies(categoryId: String? = null): List<Movie> {
+        if (!com.jox3.iptvexo.AppMode.allows(Section.VOD)) return emptyList()
         if (isM3u) return emptyList()
         val extra = if (categoryId != null) "&category_id=${enc(categoryId)}" else ""
         return streamList(apiUrl("get_vod_streams", extra), MOVIE_KEYS) { o, _ ->
@@ -193,6 +197,7 @@ class XtreamApi(val account: Account) {
     }
 
     suspend fun series(categoryId: String? = null): List<Series> {
+        if (!com.jox3.iptvexo.AppMode.allows(Section.SERIES)) return emptyList()
         if (isM3u) return emptyList()
         val extra = if (categoryId != null) "&category_id=${enc(categoryId)}" else ""
         return streamList(apiUrl("get_series", extra), SERIES_KEYS) { o, _ ->

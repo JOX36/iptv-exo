@@ -170,7 +170,7 @@ fun HomeScreen(repo: TvRepo, nav: Nav, host: TvHost) {
         }
 
         // ── Canales recientes ──
-        val recents = lib.recentChannels.toList()
+        val recents = if (com.jox3.iptvexo.AppMode.cine) emptyList() else lib.recentChannels.toList()
         // ── Porque viste… (lo último que terminó) ──
         lib.because.value?.let { (title, recs) ->
             item(key = "because") {

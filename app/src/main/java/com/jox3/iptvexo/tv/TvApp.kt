@@ -209,7 +209,7 @@ private fun MainShell(
     onLogout: () -> Unit, onDelete: () -> Unit, onSwitch: (Account) -> Unit,
 ) {
     val context = LocalContext.current
-    val stack = remember { mutableStateListOf<Route>(Route.Home) }
+    val stack = remember { mutableStateListOf<Route>(homeRoute) }
     val baseFocus = remember { FocusRequester() }
     val nav = remember { Nav(stack) { runCatching { baseFocus.saveFocusedChild() } } }
     val section = stack.first()
@@ -347,7 +347,7 @@ private fun MainShell(
             vod.full -> vod.close()
             live.fullscreen -> live.exitFullscreen()
             detail != null -> nav.back()
-            section != Route.Home -> nav.open(Route.Home)
+            section != homeRoute -> nav.open(homeRoute)
             System.currentTimeMillis() - lastBack < 2000 -> (context as? android.app.Activity)?.finish()
             else -> {
                 lastBack = System.currentTimeMillis()
@@ -490,7 +490,7 @@ private fun MainShell(
                         if (r.kind == "series") nav.open(Route.SeriesDetail(r.id, r.name, r.image))
                         else nav.open(Route.MovieDetail(com.jox3.iptvexo.tv.data.Movie(r.id, r.name, r.image, "", r.ext, r.categoryId, 0L)))
                     },
-                    onClose = { because = null; nav.open(Route.Home) })
+                    onClose = { because = null; nav.open(homeRoute) })
             }
         }
 
@@ -554,6 +554,9 @@ private val RailExpanded = 250.dp
 
 private data class RailItem(val route: Route, @DrawableRes val icon: Int, val label: String)
 
+/** Pantalla principal: en JOX3 En Vivo es la de canales; en las demás, Inicio. */
+private val homeRoute: Route get() = if (com.jox3.iptvexo.AppMode.live) Route.Live else Route.Home
+
 private val railItems = listOf(
     RailItem(Route.Search, R.drawable.tv_ic_search, "Buscar"),
     RailItem(Route.Home, R.drawable.tv_ic_home, "Inicio"),
@@ -561,7 +564,15 @@ private val railItems = listOf(
     RailItem(Route.Movies, R.drawable.tv_ic_movie, "Películas"),
     RailItem(Route.Series, R.drawable.tv_ic_series, "Series"),
     RailItem(Route.Favorites, R.drawable.tv_ic_star, "Favoritos"),
-)
+).filter {
+    // Cada app muestra solo sus secciones
+    when (it.route) {
+        Route.Live -> !com.jox3.iptvexo.AppMode.cine
+        Route.Movies, Route.Series -> !com.jox3.iptvexo.AppMode.live
+        Route.Home -> !com.jox3.iptvexo.AppMode.live
+        else -> true
+    }
+}
 
 /**
  * Barra lateral: solo iconos; al recibir el foco se despliega con los nombres
