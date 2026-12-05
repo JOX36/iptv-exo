@@ -58,7 +58,7 @@ fun MatchesScreen(repo: TvRepo) {
     var note by remember { mutableStateOf("") }
     // Marcadores al día mientras se mira esta pantalla
     LaunchedEffect(Unit) {
-        while (true) { runCatching { Matches.load() }; delay(60_000) }
+        while (true) { runCatching { Matches.load() }; delay(Matches.refreshEvery()) }
     }
     if (list.isEmpty()) { StatusBox(status.ifBlank { "Buscando los partidos de hoy…" }); return }
     val ordered = list.sortedWith(compareBy<Matches.Match> { if (it.live) 0 else if (it.over) 2 else 1 }.thenBy { it.start })
