@@ -6,6 +6,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.text.Normalizer
@@ -23,7 +24,8 @@ import java.util.TimeZone
  *  2. el nombre del canal que transmite según ESPN o el habitual de la liga en Colombia.
  */
 object Matches {
-    class League(val slug: String, val name: String, val channels: List<String>, val onlyTeam: String? = null)
+    /** [extra]: liga de "Más resultados" (se muestra aunque no se encuentre canal). */
+    class League(val slug: String, val name: String, val channels: List<String>, val onlyTeam: String? = null, val extra: Boolean = false)
 
     val LEAGUES = listOf(
         League("col.1", "Liga BetPlay", listOf("Win Sports+", "Win Sports", "Win+")),
@@ -35,7 +37,103 @@ object Matches {
         League("ita.1", "Serie A", listOf("ESPN")),
         League("fifa.worldq.conmebol", "Eliminatorias", listOf("Caracol", "RCN"), onlyTeam = "colombia"),
         League("fifa.friendly", "Selección Colombia", listOf("Caracol", "RCN"), onlyTeam = "colombia"),
+        // Más resultados (el canal sale de la programación de Colombia, si lo pasan)
+        League("col.2", "Torneo BetPlay", emptyList(), extra = true),
+        League("uefa.europa", "Europa League", emptyList(), extra = true),
+        League("uefa.europa.conf", "Conference League", emptyList(), extra = true),
+        League("ger.1", "Bundesliga", emptyList(), extra = true),
+        League("fra.1", "Ligue 1", emptyList(), extra = true),
+        League("por.1", "Liga de Portugal", emptyList(), extra = true),
+        League("ned.1", "Eredivisie", emptyList(), extra = true),
+        League("eng.2", "Championship", emptyList(), extra = true),
+        League("esp.copa_del_rey", "Copa del Rey", emptyList(), extra = true),
+        League("eng.fa", "FA Cup", emptyList(), extra = true),
+        League("arg.1", "Liga Argentina", emptyList(), extra = true),
+        League("bra.1", "Brasileirão", emptyList(), extra = true),
+        League("mex.1", "Liga MX", emptyList(), extra = true),
+        League("usa.1", "MLS", emptyList(), extra = true),
+        League("tur.1", "Süper Lig", emptyList(), extra = true),
+        League("ksa.1", "Liga Saudí", emptyList(), extra = true),
     )
+    private val bySlug get() = LEAGUES.associateBy { it.slug }
+
+    // ── Guardado en el aparato: al salir y volver (o si Android cierra la app) no se empieza de cero ──
+
+    private var file: java.io.File? = null
+    private class Saved(val at: Long, val sure: Boolean, val tv: List<String>, val ids: List<String>)
+    private val saved = HashMap<String, Saved>()
+    private val io = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+    @Volatile private var saveJob: kotlinx.coroutines.Job? = null
+
+    private fun dayKey() = SimpleDateFormat("yyyyMMdd", Locale.ROOT).format(Date())
+
+    fun init(ctx: android.content.Context) {
+        val f = java.io.File(ctx.filesDir, "partidos.json"); file = f
+        runCatching {
+            if (!f.exists()) return
+            val o = JSONObject(f.readText())
+            if (o.optString("day") != dayKey()) return
+            val ms = o.optJSONArray("today") ?: org.json.JSONArray()
+            val list = (0 until ms.length()).mapNotNull { i -> ms.optJSONObject(i)?.let(::matchFrom) }
+            if (list.isNotEmpty() && today.value.isEmpty()) today.value = list
+            val fo = o.optJSONObject("found") ?: JSONObject()
+            synchronized(saved) {
+                for (k in fo.keys()) {
+                    val x = fo.optJSONObject(k) ?: continue
+                    val tv = x.optJSONArray("tv"); val ids = x.optJSONArray("ids")
+                    saved[k] = Saved(x.optLong("at"), x.optBoolean("sure"),
+                        (0 until (tv?.length() ?: 0)).map { tv!!.optString(it) },
+                        (0 until (ids?.length() ?: 0)).map { ids!!.optString(it) })
+                }
+            }
+        }
+    }
+
+    private fun teamJson(t: Team) = JSONObject().put("n", t.name).put("s", t.short).put("ab", t.abbr).put("lg", t.logo).put("sc", t.score)
+    private fun teamFrom(o: JSONObject) = Team(o.optString("n"), o.optString("s"), o.optString("ab"), o.optString("lg"), o.optString("sc"))
+    private fun matchJson(m: Match) = JSONObject().put("id", m.id).put("lg", m.league.slug).put("st", m.start).put("state", m.state)
+        .put("clock", m.clock).put("detail", m.detail).put("h", teamJson(m.home)).put("a", teamJson(m.away))
+        .put("tv", org.json.JSONArray(m.broadcasts)).put("goal", m.lastGoal)
+    private fun matchFrom(o: JSONObject): Match? {
+        val l = bySlug[o.optString("lg")] ?: return null
+        val tv = o.optJSONArray("tv")
+        return Match(o.optString("id"), l, o.optLong("st"), o.optString("state"), o.optString("clock"), o.optString("detail"),
+            teamFrom(o.optJSONObject("h") ?: return null), teamFrom(o.optJSONObject("a") ?: return null),
+            (0 until (tv?.length() ?: 0)).map { tv!!.optString(it) }, o.optString("goal"))
+    }
+
+    /** Guarda (agrupado: una escritura cada pocos segundos como mucho). */
+    private fun persist() {
+        val f = file ?: return
+        if (saveJob?.isActive == true) return
+        saveJob = io.launch {
+            kotlinx.coroutines.delay(3_000)
+            runCatching {
+                val fo = JSONObject()
+                synchronized(found) {
+                    for ((k, v) in found) saved[k] = Saved(v.first, v.second.sure, v.second.tvNames, v.second.channels.map { it.id })
+                }
+                synchronized(saved) {
+                    val cut = System.currentTimeMillis() - 3 * 3600_000
+                    for ((k, v) in saved) if (v.at > cut) fo.put(k, JSONObject().put("at", v.at).put("sure", v.sure)
+                        .put("tv", org.json.JSONArray(v.tv)).put("ids", org.json.JSONArray(v.ids)))
+                }
+                val o = JSONObject().put("day", dayKey()).put("today", org.json.JSONArray(today.value.map(::matchJson))).put("found", fo)
+                val tmp = java.io.File(f.path + ".tmp"); tmp.writeText(o.toString()); tmp.renameTo(f)
+            }
+        }
+    }
+
+    /** Lo último que se sabe del canal de un partido (al instante, aunque esté viejo), para no mostrar "Buscando…". */
+    fun peek(repo: TvRepo, m: Match): Found? {
+        val key = repo.api.account.key + "|" + m.id
+        synchronized(found) { found[key] }?.let { return it.second }
+        val s = synchronized(saved) { saved[key] } ?: return null
+        val idx = repo.peekIndex() ?: return null
+        val byId = s.ids.toSet()
+        val chans = idx.channels.filter { it.id in byId }.sortedBy { s.ids.indexOf(it.id) }
+        return Found(chans, s.sure, s.tv)
+    }
 
     class Team(val name: String, val short: String, val abbr: String, val logo: String, val score: String)
 
@@ -176,6 +274,7 @@ object Matches {
         if (all.isEmpty() && today.value.isNotEmpty()) return   // sin internet: se deja lo último
         today.value = shown
         status.value = if (shown.isEmpty()) "Hoy no hay partidos de las ligas que sigue la app." else ""
+        persist()
     }
 
     /** Vuelve a pedir solo la liga de un partido (para el marcador de la Cabina). */
@@ -322,6 +421,13 @@ object Matches {
         val key = acc + "|" + m.id
         if (m.over) return Found.NONE   // ya terminó: no tiene sentido mandar a un canal
         synchronized(found) { found[key] }?.let { (t, f) -> if (System.currentTimeMillis() - t < 10 * 60_000) return f }
+        // Lo guardado en el aparato (de hace menos de 20 min) sirve igual: no se busca otra vez
+        synchronized(saved) { saved[key] }?.takeIf { System.currentTimeMillis() - it.at < 20 * 60_000 && synchronized(found) { key !in found } }?.let { sv ->
+            peek(repo, m)?.takeIf { it.channels.size == sv.ids.size }?.let { f ->
+                synchronized(found) { found[key] = sv.at to f }
+                return f
+            }
+        }
         val idx = repo.peekIndex() ?: runCatching { repo.searchIndex() }.getOrNull() ?: return Found.NONE
         val table = runCatching { sportsGuide(repo, idx) }.getOrDefault(emptyList())
         val h = teamTerms(m.home).map(::word); val a = teamTerms(m.away).map(::word)
@@ -348,7 +454,7 @@ object Matches {
             }
             if (hits.isNotEmpty()) {
                 val f = Found(hits.take(8), true, tvNames)
-                synchronized(found) { found[key] = System.currentTimeMillis() to f }
+                synchronized(found) { found[key] = System.currentTimeMillis() to f }; persist()
                 return f
             }
         }
@@ -358,7 +464,7 @@ object Matches {
         }
         if (sure.isNotEmpty()) {
             val f = Found(sure, true, tvNames)
-            synchronized(found) { found[key] = System.currentTimeMillis() to f }
+            synchronized(found) { found[key] = System.currentTimeMillis() to f }; persist()
             return f
         }
         // 2) Posibles: los que suelen pasar la liga, MENOS los que a esa hora dan otro partido o una repetición
@@ -382,7 +488,7 @@ object Matches {
             }
         }
         val f = Found(out.values.take(8), false, tvNames)
-        synchronized(found) { found[key] = System.currentTimeMillis() to f }
+        synchronized(found) { found[key] = System.currentTimeMillis() to f }; persist()
         return f
     }
 

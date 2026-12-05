@@ -33,6 +33,8 @@ class App : Application() {
         // Logos automáticos para los canales que el servidor no trae con logo
         com.jox3.iptvexo.tv.data.ChannelLogos.init(this)
         com.jox3.iptvexo.tv.data.M3uLists.init(this)
+        // Partidos de hoy guardados (para no empezar de cero al volver a abrir)
+        com.jox3.iptvexo.tv.data.Matches.init(this)
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             try {

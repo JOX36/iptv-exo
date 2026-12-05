@@ -65,24 +65,33 @@ fun PhoneMatches(repo: TvRepo, onPlay: (List<Channel>, Int) -> Unit) {
             Text("Partidos de hoy", style = PType.Hero, color = Jx.Text)
             if (note.isNotBlank()) Text(note, style = PType.Small, color = Jx.Gold, modifier = Modifier.padding(top = 4.dp))
         }
-        for ((league, ms) in byLeague) {
+        val (main, more) = byLeague.partition { !it.first.extra }
+        val open: (Matches.Match, Matches.Found) -> Unit = { m, f ->
+            if (m.over) note = "${m.home.short} vs ${m.away.short} ya terminó (${m.scoreText})."
+            else if (f.channels.isEmpty()) note = "No encontré el canal de ${m.home.short} vs ${m.away.short} en tus listas."
+            else { note = ""; onPlay(f.channels, 0) }
+        }
+        for ((league, ms) in main) {
             item(key = "h" + league.slug) {
                 Text(league.name.uppercase(Locale("es")), style = PType.Eyebrow, color = Neon, modifier = Modifier.padding(top = 8.dp))
             }
-            items(ms, key = { "m" + it.id }) { m ->
-                MatchCard(m, repo) { f ->
-                    if (m.over) note = "${m.home.short} vs ${m.away.short} ya terminó (${m.scoreText})."
-                    else if (f.channels.isEmpty()) note = "No encontré el canal de ${m.home.short} vs ${m.away.short} en tus listas."
-                    else { note = ""; onPlay(f.channels, 0) }
-                }
+            items(ms, key = { "m" + it.id }) { m -> MatchCard(m, repo, false) { f -> open(m, f) } }
+        }
+        if (more.isNotEmpty()) item(key = "more") {
+            Text("Más resultados", style = PType.H1, color = Jx.Text, modifier = Modifier.padding(top = 18.dp))
+        }
+        for ((league, ms) in more) {
+            item(key = "h" + league.slug) {
+                Text(league.name.uppercase(Locale("es")), style = PType.Eyebrow, color = Jx.Muted, modifier = Modifier.padding(top = 6.dp))
             }
+            items(ms, key = { "m" + it.id }) { m -> MatchCard(m, repo, true) { f -> open(m, f) } }
         }
     }
 }
 
 @Composable
-private fun MatchCard(m: Matches.Match, repo: TvRepo, onOpen: (Matches.Found) -> Unit) {
-    val found by produceState<Matches.Found?>(null, m.id, repo.api.account.key) {
+private fun MatchCard(m: Matches.Match, repo: TvRepo, compact: Boolean, onOpen: (Matches.Found) -> Unit) {
+    val found by produceState(remember(m.id) { Matches.peek(repo, m) }, m.id, repo.api.account.key) {
         value = runCatching { Matches.channelsFor(repo, m) }.getOrDefault(Matches.Found.NONE)
     }
     val chans = found?.channels
@@ -117,7 +126,8 @@ private fun MatchCard(m: Matches.Match, repo: TvRepo, onOpen: (Matches.Found) ->
             found?.sure == true -> "En tus listas: " + c.first().name + (if (c.size > 1) " · ${c.size} opciones" else "")
             else -> "No está en la guía · posibles: " + c.take(2).joinToString(", ") { it.name } + (if (c.size > 2) " y ${c.size - 2} más" else "")
         }
-        Text(line, style = PType.Small, color = if (c.isNullOrEmpty()) Jx.Faint else if (found?.sure == true) Color(0xFF9FE1CB) else Jx.Gold,
+        val quiet = compact && c.isNullOrEmpty() && found?.tvNames.isNullOrEmpty()
+        if (!quiet) Text(line, style = PType.Small, color = if (c.isNullOrEmpty()) Jx.Faint else if (found?.sure == true) Color(0xFF9FE1CB) else Jx.Gold,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
         if (m.live && m.lastGoal.isNotBlank())
             Text("⚽ " + m.lastGoal, style = PType.Small, color = Jx.Gold, maxLines = 1, overflow = TextOverflow.Ellipsis)
