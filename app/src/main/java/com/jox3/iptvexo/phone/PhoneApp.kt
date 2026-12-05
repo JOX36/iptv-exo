@@ -273,6 +273,10 @@ private fun PhoneShell(
         vod.close(); pages.clear(); tab = Tab.Live
         live.play(c, list, "")
     }
+    // JOX3 En Vivo: al abrir, ya está pasando un canal
+    if (com.jox3.iptvexo.AppMode.live) LaunchedEffect(Unit) {
+        com.jox3.iptvexo.tv.player.LiveAutoStart.startOnce(repo, live, fullscreen = false)
+    }
     // Recordatorios: revisar cada 20 s si algo empieza
     LaunchedEffect(Unit) { while (true) { com.jox3.iptvexo.tv.data.Reminders.checkDue(context); kotlinx.coroutines.delay(20_000) } }
     // Se tocó la notificación de un recordatorio (jox3://open?kind=live…): poner ese canal
