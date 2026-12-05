@@ -226,6 +226,10 @@ private fun MainShell(
     // Al poner un canal, la película que quedó en la ventanita se cierra (si no, queda encima del canal)
     live.beforePlay = { if (vod.open) vod.close() }
     host.player.vod = vod
+    // JOX3 En Vivo: al abrir, ya está pasando un canal a pantalla completa (como un televisor)
+    if (com.jox3.iptvexo.AppMode.live) LaunchedEffect(Unit) {
+        com.jox3.iptvexo.tv.player.LiveAutoStart.startOnce(repo, live, fullscreen = true)
+    }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
         val obs = LifecycleEventObserver { _, e ->

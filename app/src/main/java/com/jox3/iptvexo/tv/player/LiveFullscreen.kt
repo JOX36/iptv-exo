@@ -16,6 +16,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -320,7 +324,10 @@ fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
                 }
             }
     ) {
-        if (bars && !(panelOpen && (option == Opt.Info || option == Opt.What))) {
+        // JOX3 En Vivo: estilo "Cabina" (tablero tipo HUD sobre el canal)
+        if (com.jox3.iptvexo.AppMode.live && bars && !(panelOpen && (option == Opt.Info || option == Opt.What))) {
+            CabinaHud(live, repo, ch, index, showZap = option == null)
+        } else if (bars && !(panelOpen && (option == Opt.Info || option == Opt.What))) {
             // ── Arriba: canal + guía (con Información abierta, el panel ya trae todo) ──
             Column(
                 Modifier.padding(start = 40.dp, end = 40.dp, top = 22.dp).fillMaxWidth()
@@ -908,5 +915,96 @@ private fun WhatPanel(live: LivePlayback, repo: TvRepo, ch: Channel, focus: Focu
             Text("Preguntar de nuevo", style = Type.Label, modifier = Modifier.align(Alignment.Center))
         }
         Text("Atrás: cerrar", style = Type.Small, color = Jx.Faint)
+    }
+}
+
+
+// ───────────────────────── JOX3 En Vivo: "Cabina" ─────────────────────────
+
+private val Neon = Color(0xFF00E5FF)
+
+/** Vidrio oscuro con borde de neón (las piezas del tablero). */
+private fun Modifier.hud(radius: androidx.compose.ui.unit.Dp = 12.dp) = this
+    .clip(RoundedCornerShape(radius))
+    .background(Color(0xB8081018))
+    .border(1.dp, Neon.copy(alpha = 0.38f), RoundedCornerShape(radius))
+
+/**
+ * Tablero sobre el canal: número grande + logo + programa (arriba a la izquierda), hora y
+ * señal (arriba a la derecha) y, abajo, el canal anterior y el siguiente con el avance del
+ * programa. El "EN VIVO" late. Un marco fino de neón enmarca la pantalla.
+ */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.CabinaHud(
+    live: LivePlayback, repo: TvRepo, ch: Channel, index: Int, showZap: Boolean,
+) {
+    val pulse by androidx.compose.animation.core.rememberInfiniteTransition(label = "vivo").animateFloat(
+        initialValue = 1f, targetValue = 0.25f, label = "punto",
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(900), androidx.compose.animation.core.RepeatMode.Reverse))
+    val version by repo.epgVersion
+    val epg by produceState(repo.cachedEpg(ch), ch.id, version) { if (value.isNullOrEmpty()) value = repo.epg(ch) }
+    val now = epg?.let { repo.nowPlaying(it) }
+    val next = epg?.let { l -> now?.let { repo.nextAfter(l, it) } }
+
+    // Marco de neón
+    Box(Modifier.matchParentSize().padding(8.dp).border(1.dp, Neon.copy(alpha = 0.22f), RoundedCornerShape(10.dp)))
+
+    // Arriba a la izquierda: canal
+    Row(Modifier.align(Alignment.TopStart).padding(start = 28.dp, top = 22.dp).hud(14.dp)
+        .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(if (index >= 0) "%02d".format(index + 1) else "--", style = Type.Hero, color = Neon)
+        RemoteImage(ch.logo, ch.name, Modifier.size(width = 58.dp, height = 40.dp).clip(RoundedCornerShape(8.dp))
+            .background(Color(0x22FFFFFF)).padding(3.dp), scale = ContentScale.Fit)
+        Column(Modifier.widthIn(max = 380.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(ch.name, style = Type.H2, color = Jx.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(9.dp).graphicsLayer { alpha = pulse }.background(Jx.Live, androidx.compose.foundation.shape.CircleShape))
+                    Text(" EN VIVO", style = Type.Eyebrow, color = Jx.Live)
+                }
+            }
+            Text(now?.label ?: live.group.ifBlank { "Sin guía" }, style = Type.Body, color = Jx.TextSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+
+    // Arriba a la derecha: hora y señal
+    Column(Modifier.align(Alignment.TopEnd).padding(end = 28.dp, top = 22.dp).hud(14.dp)
+        .padding(horizontal = 14.dp, vertical = 8.dp), horizontalAlignment = Alignment.End) {
+        Clock()
+        val sig = buildString {
+            if (live.quality.isNotEmpty()) append(live.quality)
+            if (live.backup != null) { if (isNotEmpty()) append(" · "); append("⇄ respaldo") }
+        }.ifBlank { "señal en vivo" }
+        Text(sig, style = Type.Small, color = Neon)
+    }
+
+    // Abajo: anterior · avance del programa · siguiente
+    if (showZap) {
+        val list = live.channels
+        val prev = if (index > 0) list.getOrNull(index - 1) else list.lastOrNull()
+        val nxt = if (index >= 0) list.getOrNull(index + 1) ?: list.firstOrNull() else null
+        Row(Modifier.align(Alignment.BottomCenter).padding(start = 28.dp, end = 28.dp, bottom = 22.dp).fillMaxWidth()
+            .hud(14.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text(prev?.let { "▼ %02d  %s".format(list.indexOf(it) + 1, it.name) } ?: "", style = Type.Small, color = Jx.Muted,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Column(Modifier.weight(2f), horizontalAlignment = Alignment.CenterHorizontally) {
+                val p = now?.let { ((System.currentTimeMillis() - it.start).toFloat() / (it.end - it.start).coerceAtLeast(1)).coerceIn(0f, 1f) } ?: 0f
+                Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xFF1B2A38))) {
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(p).background(Neon))
+                }
+                Spacer(Modifier.height(5.dp))
+                Text(when {
+                    now == null -> "OK: opciones · ▶ guía"
+                    next != null -> "Termina ${hhmm(now.end)} · luego: ${next.label}"
+                    else -> "Termina ${hhmm(now.end)}"
+                }, style = Type.Small, color = Jx.TextSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text(nxt?.let { "%s  %02d ▲".format(it.name, list.indexOf(it) + 1) } ?: "", style = Type.Small, color = Jx.Muted,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+        }
     }
 }
