@@ -595,22 +595,25 @@ export function parseFotmobTv(html, cc = "co") {
 
 async function tvColombia(url, ctx) {
   const head = { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=300" };
-  const cacheKey = new Request("https://cache.jox3/tvco/v1");
+  // ?cc= país (co por defecto): la app pide varios para tener más opciones de canal por partido
+  const ccs = ["co", "ar", "mx", "cl", "pe", "ec", "es", "us", "ve", "uy"];
+  const cc = ccs.includes(url.searchParams.get("cc")) ? url.searchParams.get("cc") : "co";
+  const cacheKey = new Request("https://cache.jox3/tvco/v1/" + cc);
   const cache = caches.default;
   if (url.searchParams.get("fresh") !== "1") {
     const hit = await cache.match(cacheKey);
     if (hit) return new Response(hit.body, { headers: head });
   }
-  let out = { at: Date.now(), src: "fotmob", matches: [] };
+  let out = { at: Date.now(), src: "fotmob", cc, matches: [] };
   try {
-    const r = await fetch("https://www.fotmob.com/es/tv-guide/co", {
+    const r = await fetch("https://www.fotmob.com/es/tv-guide/" + cc, {
       headers: {
         "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
         "accept-language": "es-CO,es;q=0.9",
       },
     });
     out.st = r.status;
-    if (r.ok) out.matches = parseFotmobTv(await r.text()) || [];
+    if (r.ok) out.matches = parseFotmobTv(await r.text(), cc) || [];
   } catch (e) {
     out.why = String(e).slice(0, 160);
   }

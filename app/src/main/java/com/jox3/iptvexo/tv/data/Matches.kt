@@ -332,36 +332,50 @@ object Matches {
 
     // ── Programación de TV de Colombia: qué canal pasa cada partido (servidor JOX3 → FotMob) ──
 
-    private class Tv(val t: Long, val home: String, val away: String, val channels: List<String>)
+    private class Tv(val cc: String, val t: Long, val home: String, val away: String, val channels: List<String>)
     @Volatile private var tvList: List<Tv> = emptyList()
     @Volatile private var tvAt = 0L
 
+    /** Países cuya programación se consulta: Colombia primero y luego los vecinos (otras opciones del mismo partido). */
+    private val COUNTRIES = listOf("co", "ar", "mx", "cl", "pe", "ec", "us", "es")
+
+    /** Cómo suelen marcar ese país los nombres de canales de las listas ("AR | DSPORTS", "ESPN ARGENTINA"…). */
+    private val countryTag = mapOf(
+        "co" to Regex("colombia|(?<![a-z])(co|col)(?![a-z])"), "ar" to Regex("argentin|(?<![a-z])(ar|arg)(?![a-z])"),
+        "mx" to Regex("mexic|(?<![a-z])(mx|mex)(?![a-z])"), "cl" to Regex("chile|(?<![a-z])(cl|chi)(?![a-z])"),
+        "pe" to Regex("peru|(?<![a-z])(pe|per)(?![a-z])"), "ec" to Regex("ecuador|(?<![a-z])(ec|ecu)(?![a-z])"),
+        "us" to Regex("(?<![a-z])(usa|us|eeuu)(?![a-z])|estados unidos"), "es" to Regex("espana|spain|(?<![a-z])(es|esp)(?![a-z])"),
+    )
+
     private suspend fun loadTv() {
         if (System.currentTimeMillis() - tvAt < 10 * 60_000 && tvList.isNotEmpty()) return
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val req = okhttp3.Request.Builder().url(CloudSync.SERVER + "/v1/tvco").build()
-                val body = com.jox3.iptvexo.NetClient.api().newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.string() else null }
-                    ?: return@runCatching
-                val arr = JSONObject(body).optJSONArray("matches") ?: return@runCatching
-                val out = ArrayList<Tv>()
-                for (i in 0 until arr.length()) {
-                    val o = arr.optJSONObject(i) ?: continue
-                    val ch = o.optJSONArray("ch")
-                    val names = (0 until (ch?.length() ?: 0)).map { ch!!.optString(it) }.filter { it.isNotBlank() }
-                    out += Tv(parseDate(o.optString("t")), fold(o.optString("h")), fold(o.optString("a")), names)
-                }
-                if (out.isNotEmpty()) { tvList = out; tvAt = System.currentTimeMillis() }
+        val all = withContext(Dispatchers.IO) {
+            coroutineScope {
+                COUNTRIES.map { cc -> async {
+                    runCatching {
+                        val req = okhttp3.Request.Builder().url(CloudSync.SERVER + "/v1/tvco?cc=" + cc).build()
+                        val body = com.jox3.iptvexo.NetClient.api().newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.string() else null }
+                            ?: return@runCatching emptyList<Tv>()
+                        val arr = JSONObject(body).optJSONArray("matches") ?: return@runCatching emptyList<Tv>()
+                        (0 until arr.length()).mapNotNull { i ->
+                            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                            val ch = o.optJSONArray("ch")
+                            val names = (0 until (ch?.length() ?: 0)).map { ch!!.optString(it) }.filter { it.isNotBlank() }
+                            Tv(cc, parseDate(o.optString("t")), fold(o.optString("h")), fold(o.optString("a")), names)
+                        }
+                    }.getOrDefault(emptyList())
+                } }.awaitAll().flatten()
             }
         }
+        if (all.isNotEmpty()) { tvList = all; tvAt = System.currentTimeMillis() }
     }
 
-    /** Canales de TV en Colombia de este partido ("ESPN 2", "Win Sports+"), según la programación. */
-    private fun tvFor(m: Match): List<String> {
+    /** Canales de este partido en un país ("ESPN 2", "Win Sports+"…), según su programación de TV. */
+    private fun tvFor(m: Match, cc: String = "co"): List<String> {
         val h = teamTerms(m.home).map(::word); val a = teamTerms(m.away).map(::word)
         if (h.isEmpty() || a.isEmpty()) return emptyList()
         val hit = tvList.firstOrNull { tv ->
-            kotlin.math.abs(tv.t - m.start) <= 45 * 60 &&
+            tv.cc == cc && kotlin.math.abs(tv.t - m.start) <= 45 * 60 &&
                 ((h.any { it.containsMatchIn(tv.home) } && a.any { it.containsMatchIn(tv.away) }) ||
                  (h.any { it.containsMatchIn(tv.away) } && a.any { it.containsMatchIn(tv.home) }))
         }
@@ -377,10 +391,11 @@ object Matches {
             f.startsWith("win futbol") || f == "win+ futbol" || f == "win futbol+" -> { out += "win+ futbol"; out += "win futbol"; out += "win sports+"; out += "win+" }
             f == "win sports" -> { out += "win sports"; out += "win tv" }
             f.startsWith("dsports") -> { val n = f.removePrefix("dsports").trim(); out += "directv sports" + (if (n.isNotEmpty()) " $n" else ""); out += "dsports" + (if (n.isNotEmpty()) " $n" else "") }
+            f.startsWith("m+ ") || f.startsWith("movistar+ ") -> { val r = f.substringAfter(' '); out += "m+ $r"; out += "movistar $r"; out += "movistar+ $r" }
             f.startsWith("espn") -> {}
         }
         // Plataformas que no son canales de TV: no se buscan
-        return out.filter { it.length >= 3 && !Regex("youtube|ppv|play$|app$|premium|prime|paramount|apple|dazn|fanatiz|vix|zapping|dgo|disney").containsMatchIn(it) }
+        return out.filter { it.length >= 3 && !Regex("youtube|ppv|play$|app$|premium|prime|paramount|apple|fanatiz|vix|zapping|dgo|disney|select|unlimited|online|connect|dispositivos|onefootball|hub|fanplay|peacock|por confirmar|tv bar|max$|\\(us\\)").containsMatchIn(it) }
     }
 
     /** Palabra exacta que además no siga con un número ("ESPN" no es "ESPN 2"). */
@@ -438,37 +453,40 @@ object Matches {
         fun names(p: EpgItem): Boolean { val t = fold(p.title + " " + p.episode); return h.any { it.containsMatchIn(t) } && a.any { it.containsMatchIn(t) } }
         fun other(p: EpgItem): Boolean { val t = fold(p.title); return vsRe.containsMatchIn(t) && !names(p) }
         val guideOf0 = table.associate { it.first.id to it.second }
-        // 0) La programación de TV de Colombia dice el canal: se busca ese canal en tus listas
+        // Se juntan TODAS las opciones (si una se equivoca, ▲▼ pasa a la siguiente):
+        //  1) lo que dice la programación de Colombia; 2) lo que confirma la guía de tus canales;
+        //  3) lo que dice la programación de otros países (Argentina, México, Chile…), primero los canales marcados con ese país.
         runCatching { loadTv() }
         val tvNames = tvFor(m)
-        if (tvNames.isNotEmpty()) {
-            val terms = tvNames.flatMap(::aliases).distinct().map(::channelWord)
-            val hits = withContext(Dispatchers.Default) {
-                val r = ArrayList<Channel>()
-                val folded = idx.channels.map { it to fold(it.name).replace(" +", "+") }
-                for (term in terms) for ((c, f) in folded) {
-                    if (r.size >= 10) break
-                    if (term.containsMatchIn(f) && r.none { it.id == c.id }) r += c
-                }
-                // Primero los que su guía confirma el partido; al final los que su guía dice OTRO partido (otra señal)
-                r.sortedBy { c ->
-                    val progs = guideOf0[c.id]?.let { around(m, it) }.orEmpty()
-                    when { progs.any(::names) -> 0; progs.any(::other) -> 2; else -> 1 }
-                }
+        val folded = withContext(Dispatchers.Default) { idx.channels.map { it to fold(it.name).replace(" +", "+") } }
+        suspend fun find(tvn: List<String>, cc: String, max: Int): List<Channel> = withContext(Dispatchers.Default) {
+            val terms = tvn.flatMap(::aliases).distinct().map(::channelWord)
+            val r = ArrayList<Channel>()
+            for (term in terms) for ((c, f) in folded) {
+                if (r.size >= max * 3) break
+                if (term.containsMatchIn(f) && r.none { it.id == c.id }) r += c
             }
-            if (hits.isNotEmpty()) {
-                val f = Found(hits.take(8), true, tvNames)
-                synchronized(found) { found[key] = System.currentTimeMillis() to f }; persist()
-                return f
-            }
+            val tag = countryTag[cc]
+            r.sortedBy { c ->
+                val progs = guideOf0[c.id]?.let { around(m, it) }.orEmpty()
+                val g = when { progs.any(::names) -> 0; progs.any(::other) -> 4; else -> 2 }
+                val f = fold(c.name)
+                g + (if (tag != null && tag.containsMatchIn(f)) 0 else 1)
+            }.filter { c -> guideOf0[c.id]?.let { around(m, it) }.orEmpty().none(::other) || cc == "co" }.take(max)
         }
-        // 1) Seguro: la guía del canal (la que ves en la Cabina) nombra a los dos equipos a esa hora
-        val sure = withContext(Dispatchers.Default) {
-            table.filter { (_, l) -> around(m, l).any(::names) }.map { it.first }.take(8)
+        val all = LinkedHashMap<String, Channel>()
+        val coHits = if (tvNames.isNotEmpty()) find(tvNames, "co", 8) else emptyList()
+        coHits.forEach { all.putIfAbsent(it.id, it) }
+        val guideSure = withContext(Dispatchers.Default) { table.filter { (_, l) -> around(m, l).any(::names) }.map { it.first }.take(8) }
+        guideSure.forEach { all.putIfAbsent(it.id, it) }
+        for (cc in COUNTRIES.drop(1)) {
+            if (all.size >= 16) break
+            val ns = tvFor(m, cc)
+            if (ns.isNotEmpty()) find(ns, cc, 4).forEach { all.putIfAbsent(it.id, it) }
         }
-        if (sure.isNotEmpty()) {
-            val f = Found(sure, true, tvNames)
-            synchronized(found) { found[key] = System.currentTimeMillis() to f }; persist()
+        if (all.isNotEmpty()) {
+            val f = Found(all.values.take(16), true, tvNames)   // todas salen de una programación o de la guía
+            if (deep || f.channels.isNotEmpty()) { synchronized(found) { found[key] = System.currentTimeMillis() to f }; persist() }
             return f
         }
         // 2) Posibles: los que suelen pasar la liga, MENOS los que a esa hora dan otro partido o una repetición
