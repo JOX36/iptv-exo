@@ -444,7 +444,7 @@ private fun MainShell(
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     key(section) {
                         when (section) {
-                            Route.Home -> if (com.jox3.iptvexo.AppMode.cine) CineHomeScreen(repo, nav, host) else HomeScreen(repo, nav, host)
+                            Route.Home -> if (com.jox3.iptvexo.AppMode.cine) com.jox3.iptvexo.tv.screens.CineHomeScreen(repo, nav, host) else HomeScreen(repo, nav, host)
                             Route.Search -> SearchScreen(repo, nav, host, account, allAccounts, onSwitch)
                             Route.Live -> LiveScreen(repo, host)
                             Route.Matches -> com.jox3.iptvexo.tv.screens.MatchesScreen(repo)
