@@ -178,6 +178,11 @@ fun SettingsScreen(repo: TvRepo, host: TvHost, account: Account, onLogout: () ->
             ActionButton("Vigilar la imagen (letreros de error, pantalla negra): " + if (watch) "Sí" else "No", {
                 watch = !watch; com.jox3.iptvexo.tv.player.FrameWatch.setEnabled(tctx, watch)
             }, Modifier.fillMaxWidth())
+            // Guía automática: la IA busca y aplica la guía que corresponde a lo que se ve
+            var autoGuide by remember { mutableStateOf(com.jox3.iptvexo.tv.player.AutoGuide.enabled(tctx)) }
+            ActionButton("Guía automática con IA: " + if (autoGuide) "Sí" else "No", {
+                autoGuide = !autoGuide; com.jox3.iptvexo.tv.player.AutoGuide.setEnabled(tctx, autoGuide)
+            }, Modifier.fillMaxWidth())
             // Búsqueda con IA (frases como "pon el partido de Millonarios")
             var aiSearch by remember { mutableStateOf(com.jox3.iptvexo.tv.data.SmartSearch.enabled(tctx)) }
             ActionButton("Búsqueda con IA: " + if (aiSearch) "Sí" else "No", {
