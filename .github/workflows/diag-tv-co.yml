@@ -11,18 +11,20 @@ jobs:
         with: { node-version: 22 }
       - name: Probar parseo
         run: |
-          curl -sL -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36" -H "Accept-Language: es-CO,es" -o /tmp/p "https://www.fotmob.com/es/tv-guide/co"
           python3 -c "
-          import re;s=open('server/sync/src/index.js').read();i=s.index('export function parseFotmobTv');j=s.index('async function tvColombia');open('/tmp/f.mjs','w').write(s[i:j])"
+          s=open('server/sync/src/index.js').read();i=s.index('export function parseFotmobTv');j=s.index('async function tvColombia');open('/tmp/f.mjs','w').write(s[i:j])"
+          for cc in ar mx cl pe ec es us; do
+            curl -sL -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36" -H "Accept-Language: es" -o /tmp/p_$cc "https://www.fotmob.com/es/tv-guide/$cc"
+          done
           cat > /tmp/t.mjs <<'JS'
           import { parseFotmobTv } from '/tmp/f.mjs';
           import fs from 'fs';
-          const h = fs.readFileSync('/tmp/p','utf8');
-          const t0 = performance.now(); const m = parseFotmobTv(h); const dt = performance.now()-t0;
-          console.log('ms', dt.toFixed(1), 'count', m.length, 'json bytes', JSON.stringify(m).length);
-          const want = ['Barcelona','Brentford','Bucaramanga','Cali'];
-          for (const x of m) if (want.some(w => (x.h+x.a).includes(w))) console.log(JSON.stringify(x));
-          const chans = {}; for (const x of m) for (const c of x.ch) chans[c]=(chans[c]||0)+1;
-          console.log(JSON.stringify(Object.entries(chans).sort((a,b)=>b[1]-a[1]).slice(0,40)));
+          for (const cc of ['ar','mx','cl','pe','ec','es','us']) {
+            const h = fs.readFileSync('/tmp/p_'+cc,'utf8');
+            let m = []; try { m = parseFotmobTv(h, cc) || []; } catch (e) { console.log(cc, 'ERR', String(e)); }
+            const x = m.find(x => (x.h+x.a).includes('Athletic') || (x.h+x.a).includes('Real Madrid'));
+            const chans = {}; for (const y of m) for (const c of y.ch) chans[c]=(chans[c]||0)+1;
+            console.log('CC', cc, 'size', h.length, 'count', m.length, 'ejemplo', JSON.stringify(x||m[0]), 'top', JSON.stringify(Object.entries(chans).sort((a,b)=>b[1]-a[1]).slice(0,12)));
+          }
           JS
           node /tmp/t.mjs
