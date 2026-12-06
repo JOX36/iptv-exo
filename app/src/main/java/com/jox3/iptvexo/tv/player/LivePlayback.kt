@@ -155,6 +155,7 @@ class LivePlayback(private val context: Context, private val repo: TvRepo) {
                 if (status != null || p == null || !p.isPlaying) { prev = null; blackFor = 0; stillFor = 0; continue }
                 val bmp = FrameWatch.grab(32, 18) ?: continue
                 val l = FrameWatch.luma(bmp)
+                bmp.recycle()   // la miniatura no se guarda: se suelta ya (no espera al recolector)
                 val avg = l.average()
                 val diff = prev?.let { pv -> l.indices.sumOf { kotlin.math.abs(l[it] - pv[it]) }.toDouble() / l.size } ?: 99.0
                 prev = l
@@ -285,7 +286,13 @@ class LivePlayback(private val context: Context, private val repo: TvRepo) {
     }
 
     /** Colchón que crece cuando el canal se pega (ver [LiveCushion]). */
-    private val cushion = LiveCushion(DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 50_000, 1_500, 3_000).build())
+    // En TV Box de 2 GB el colchón máximo baja de 50 a 30 s: menos memoria y el canal igual aguanta cortes
+    private val lowRam = runCatching {
+        val am = context.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.totalMem < 3_000_000_000L
+    }.getOrDefault(false)
+    private val cushion = LiveCushion(DefaultLoadControl.Builder()
+        .setBufferDurationsMs(if (lowRam) 12_000 else 15_000, if (lowRam) 30_000 else 50_000, 1_500, 3_000).build())
 
     private fun buildPlayer(): ExoPlayer = ExoPlayer.Builder(context)
         .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(NetClient.player())))
@@ -307,7 +314,15 @@ class LivePlayback(private val context: Context, private val repo: TvRepo) {
         )
         .setHandleAudioBecomingNoisy(true)
         .build()
-        .also { p -> p.addListener(listener); exo = p }
+        .also { p ->
+            p.addListener(listener); exo = p
+            // Para el reporte de memoria: qué decodificador y qué tamaño de video
+            p.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+                override fun onVideoDecoderInitialized(e: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, name: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+                    com.jox3.iptvexo.CrashReporter.video(name + " " + (p.videoFormat?.let { "${it.width}x${it.height} ${it.sampleMimeType.orEmpty().substringAfter('/')}" } ?: ""))
+                }
+            })
+        }
 
     private fun fmtKey(url: String) = "fmt_" + (try { java.net.URI(url).host } catch (e: Exception) { null } ?: "")
 

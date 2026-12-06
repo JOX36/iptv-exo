@@ -202,7 +202,11 @@ class TvRepo(private val context: android.content.Context, val api: XtreamApi, v
         }
         // 4. Juntas: base + datos que falten + huecos rellenados
         val list = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { EpgMerge.merge(server, internet) }
-        synchronized(epg) { epg[ch.id] = System.currentTimeMillis() to list }
+        synchronized(epg) {
+            epg[ch.id] = System.currentTimeMillis() to list
+            // Tope: la guía de los 300 canales más recientes (antes crecía sin límite)
+            if (epg.size > 300) epg.entries.sortedBy { it.value.first }.take(epg.size - 300).map { it.key }.forEach { epg.remove(it) }
+        }
         return list
     }
 
