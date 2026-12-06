@@ -5,21 +5,30 @@ import com.jox3.iptvexo.tv.data.Section
 import com.jox3.iptvexo.tv.data.TvRepo
 
 /**
- * JOX3 En Vivo arranca reproduciendo algo, como un televisor:
- *  1. el último canal que se vio;
+ * JOX3 En Vivo arranca reproduciendo algo, como un televisor, a pantalla completa:
+ *  1. el último FAVORITO que se vio;
  *  2. si no hay, el primer favorito;
- *  3. si es la primera vez, el primer canal de la primera categoría.
- * Pero si hay un partido en juego de "Partidos de hoy" en tus listas, arranca con ese.
+ *  3. si no hay favoritos, el último canal visto;
+ *  4. si es la primera vez, el primer canal de la primera categoría.
  */
 object LiveAutoStart {
     @Volatile private var done = false
 
     suspend fun pick(repo: TvRepo): Pair<Channel, List<Channel>>? {
         val lib = repo.library
-        val wanted = lib.recentChannels.firstOrNull() ?: lib.favorites.firstOrNull { it.kind == "live" }
-        if (wanted != null && wanted.categoryId.isNotBlank()) {
-            val list = runCatching { repo.channels(wanted.categoryId) }.getOrDefault(emptyList())
-            list.firstOrNull { it.id == wanted.id }?.let { return it to list }
+        val favs = lib.favorites.filter { it.kind == "live" }
+        val favIds = favs.map { it.id }.toSet()
+        val wanted = lib.recentChannels.firstOrNull { it.id in favIds } ?: favs.firstOrNull() ?: lib.recentChannels.firstOrNull()
+        if (wanted != null) {
+            // Si es favorito, la lista para cambiar de canal son los favoritos
+            if (wanted.id in favIds) {
+                val list = favs.mapIndexed { i, s -> Channel(s.id, s.name, com.jox3.iptvexo.tv.data.ChannelLogos.logoFor(s.image, s.name), s.categoryId, i + 1) }
+                list.firstOrNull { it.id == wanted.id }?.let { return it to list }
+            }
+            if (wanted.categoryId.isNotBlank()) {
+                val list = runCatching { repo.channels(wanted.categoryId) }.getOrDefault(emptyList())
+                list.firstOrNull { it.id == wanted.id }?.let { return it to list }
+            }
         }
         val cat = runCatching { repo.shownCategories(Section.LIVE) }.getOrDefault(emptyList()).firstOrNull() ?: return null
         val list = runCatching { repo.channels(cat.id) }.getOrDefault(emptyList())
@@ -30,17 +39,9 @@ object LiveAutoStart {
     suspend fun startOnce(repo: TvRepo, live: LivePlayback, fullscreen: Boolean) {
         if (done || live.current != null) return
         done = true
-        // ⚽ Partido en juego primero (máximo 6 s buscando; si no, lo de siempre)
-        val ball = kotlinx.coroutines.withTimeoutOrNull(6_000) {
-            runCatching { com.jox3.iptvexo.tv.data.Matches.liveNowChannels(repo) }.getOrNull()
-        }
-        if (!ball.isNullOrEmpty() && live.current == null) {
-            live.play(ball.first(), ball, "⚽ Partido en vivo")
-            if (fullscreen) live.enterFullscreen()
-            return
-        }
         val (ch, list) = pick(repo) ?: return
-        live.play(ch, list, "")
+        val favs = repo.library.favorites.any { it.kind == "live" && it.id == ch.id }
+        live.play(ch, list, if (favs) "Favoritos" else "")
         if (fullscreen) live.enterFullscreen()
     }
 }

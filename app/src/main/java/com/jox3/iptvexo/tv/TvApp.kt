@@ -465,9 +465,9 @@ private fun MainShell(
         // Video en vivo: en la ventanita de vista previa o a pantalla completa
         VideoLayer(live, Modifier.zIndex(2.5f))
 
-        // JOX3 En Vivo: controles de la Órbita encima del video (carrusel de canales y anillo de categorías)
+        // JOX3 En Vivo: menú lateral semitransparente encima del video (sale con Atrás desde pantalla completa)
         if (com.jox3.iptvexo.AppMode.live && section == Route.Live && !live.fullscreen && detail == null) {
-            Box(Modifier.fillMaxSize().zIndex(2.6f)) { com.jox3.iptvexo.tv.screens.OrbitOverlay(repo, nav) }
+            Box(Modifier.fillMaxSize().zIndex(2.6f)) { com.jox3.iptvexo.tv.screens.EnVivoMenu(repo, nav) }
         }
 
         // Detalle a pantalla completa
@@ -706,7 +706,7 @@ private fun ServerRailButton(accounts: List<Account>, account: Account, expanded
 
 /** Botón del perfil activo (emoji sobre su color); desplegado muestra el nombre. */
 @Composable
-private fun ProfileRailButton(p: com.jox3.iptvexo.tv.data.Profile, expanded: Boolean, onClick: () -> Unit) {
+internal fun ProfileRailButton(p: com.jox3.iptvexo.tv.data.Profile, expanded: Boolean, onClick: () -> Unit) {
     FocusSurface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().height(44.dp),
