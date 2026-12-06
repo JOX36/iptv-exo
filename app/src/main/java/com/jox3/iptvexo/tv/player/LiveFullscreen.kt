@@ -161,7 +161,15 @@ private enum class Opt(val label: String, val hasPanel: Boolean) {
     Picture("Imagen", true),
     Favorite("Favorito", false),
     Reload("Recargar", false),
+    More("Más", false),   // solo en la Cabina (JOX3 En Vivo)
 }
+
+/** Botones de la Cabina: los de uso diario y, con "Más", el resto. */
+private val CabinaMain = listOf(Opt.Channels, Opt.Programs, Opt.Guide, Opt.Record, Opt.Audio, Opt.More)
+private val CabinaMore = listOf(Opt.More, Opt.What, Opt.Restart, Opt.Info, Opt.Subtitles, Opt.Picture, Opt.Favorite, Opt.Reload)
+
+/** En la Cabina la Guía es un panel a la derecha (no la mini grilla). */
+private fun Opt.panel() = hasPanel || (com.jox3.iptvexo.AppMode.live && this == Opt.Programs)
 
 /** Fondo translúcido de los paneles: se sigue viendo el video detrás. */
 internal val PanelBrush = Brush.horizontalGradient(listOf(Color(0xB3070A0F), Color(0x80070A0F), Color(0x33070A0F)))
@@ -179,6 +187,8 @@ internal val PanelBrush = Brush.horizontalGradient(listOf(Color(0xB3070A0F), Col
 @Composable
 fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
     val ch = live.current ?: return
+    val cabina = com.jox3.iptvexo.AppMode.live
+    var more by remember { mutableStateOf(false) }   // Cabina: "Más" muestra el resto de botones
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var bars by remember { mutableStateOf(true) }
     var option by remember { mutableStateOf<Opt?>(null) }        // opción con el foco (decide el panel)
@@ -219,7 +229,7 @@ fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
     fun closeGrid() { grid = false; focusRootTick++ }
 
     fun hideAll() {
-        bars = false; option = null; inPanel = false; panelOpen = false
+        bars = false; option = null; inPanel = false; panelOpen = false; more = false
         runCatching { rootReq.requestFocus() }
         focusRootTick++
     }
@@ -310,7 +320,9 @@ fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
                     AndroidKey.KEYCODE_DPAD_UP, AndroidKey.KEYCODE_CHANNEL_UP -> { live.zap(+1); true }
                     AndroidKey.KEYCODE_DPAD_DOWN, AndroidKey.KEYCODE_CHANNEL_DOWN -> { live.zap(-1); true }
                     // ▶ o GUÍA: la mini grilla (como en TiviMate); ◀: la lista de canales
-                    AndroidKey.KEYCODE_DPAD_RIGHT, AndroidKey.KEYCODE_GUIDE -> { openGrid(); true }
+                    AndroidKey.KEYCODE_DPAD_RIGHT, AndroidKey.KEYCODE_GUIDE -> {
+                        if (cabina) openOptions(Opt.Programs, enterPanel = true) else openGrid(); true
+                    }
                     AndroidKey.KEYCODE_DPAD_LEFT, AndroidKey.KEYCODE_TV_INPUT -> { openOptions(Opt.Channels, enterPanel = true); true }
                     AndroidKey.KEYCODE_DPAD_CENTER, AndroidKey.KEYCODE_ENTER, AndroidKey.KEYCODE_NUMPAD_ENTER,
                     AndroidKey.KEYCODE_INFO, AndroidKey.KEYCODE_MENU -> { openOptions(option ?: Opt.Channels); true }
@@ -324,12 +336,11 @@ fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
                 }
             }
     ) {
-        // JOX3 En Vivo: estilo "Cabina" (tablero tipo HUD sobre el canal)
-        // JOX3 En Vivo: marcador del partido que pasa este canal y aviso de gol
-        if (com.jox3.iptvexo.AppMode.live) MatchOverlay(repo, ch, showScore = bars && !panelOpen)
-        if (com.jox3.iptvexo.AppMode.live && bars && !(panelOpen && (option == Opt.Info || option == Opt.What))) {
-            CabinaHud(live, repo, ch, index, showZap = option == null)
-        } else if (bars && !(panelOpen && (option == Opt.Info || option == Opt.What))) {
+        // JOX3 En Vivo: estilo "Cabina" (tablero tipo HUD sobre el canal), con el marcador dentro
+        val score = if (cabina) rememberMatch(repo, ch) else null
+        if (cabina && bars && !(panelOpen && (option == Opt.Info || option == Opt.What))) {
+            CabinaHud(live, repo, ch, index, showZap = option == null, score = score)
+        } else if (cabina && score != null) GoalCard(score) else if (bars && !(panelOpen && (option == Opt.Info || option == Opt.What))) {
             // ── Arriba: canal + guía (con Información abierta, el panel ya trae todo) ──
             Column(
                 Modifier.padding(start = 40.dp, end = 40.dp, top = 22.dp).fillMaxWidth()
@@ -362,11 +373,15 @@ fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
 
         // ── Panel de la opción enfocada (translúcido, encima del video) ──
         val o = option
-        if (bars && o != null && o.hasPanel && panelOpen) {
+        if (bars && o != null && o.panel() && panelOpen) {
             Box(
                 (if (o == Opt.Info || o == Opt.What)
                     // Información y "¿Qué estoy viendo?": toda la altura (de arriba hasta la barra de opciones)
                     Modifier.align(Alignment.TopStart).padding(bottom = 96.dp).fillMaxWidth(0.66f).fillMaxHeight()
+                else if (cabina)
+                    // Cabina: paneles a la derecha, con borde neón (el partido se sigue viendo en el centro)
+                    Modifier.align(Alignment.TopEnd).padding(top = 92.dp, bottom = 112.dp, end = 28.dp)
+                        .width(if (o == Opt.Channels) 420.dp else 400.dp).fillMaxHeight().hud(16.dp)
                 else Modifier.align(Alignment.BottomStart).padding(bottom = 96.dp)
                     .width(if (o == Opt.Channels) 400.dp else 340.dp)
                     .fillMaxHeight(if (o == Opt.Channels) 0.72f else 0.5f))
@@ -407,23 +422,31 @@ fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
                     // ▲ sobre un botón con panel lo abre y entra en él (si el panel aún no está abierto)
                     .onPreviewKeyEvent { ev ->
                         val k = ev.nativeKeyEvent.keyCode
-                        if (k == AndroidKey.KEYCODE_DPAD_UP && !panelOpen && option?.hasPanel == true) {
+                        if (k == AndroidKey.KEYCODE_DPAD_UP && !panelOpen && option?.panel() == true) {
                             if (ev.type == KeyEventType.KeyDown) { panelOpen = true; pendingPanelFocus = true }
                             true
                         } else false
                     }
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000))))
-                    .padding(start = 40.dp, end = 40.dp, top = 24.dp, bottom = 16.dp),
+                    .then(if (cabina) Modifier else Modifier.background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000)))))
+                    .padding(start = if (cabina) 28.dp else 40.dp, end = if (cabina) 28.dp else 40.dp, top = 24.dp, bottom = if (cabina) 18.dp else 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Row(Modifier.glass(20.dp).padding(6.dp).horizontalScroll(androidx.compose.foundation.rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Opt.values().forEach { opt ->
+                val shown = when {
+                    !cabina -> Opt.values().filter { it != Opt.More }
+                    more -> CabinaMore
+                    else -> CabinaMain
+                }
+                Row((if (cabina) Modifier.fillMaxWidth().hud(16.dp) else Modifier.glass(20.dp)).padding(6.dp)
+                    .horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                    horizontalArrangement = if (cabina) Arrangement.SpaceEvenly else Arrangement.spacedBy(2.dp)) {
+                    shown.forEach { opt ->
                         OptionTab(
+                            cabina = cabina,
                             label = when (opt) {
                                 Opt.Favorite -> if (isFav) "En favoritos" else "Favorito"
                                 Opt.Picture -> resizeLabel(live.resizeMode)
+                                Opt.More -> if (more) "◀ Volver" else "Más"
                                 else -> opt.label
                             },
                             icon = when (opt) {
@@ -439,6 +462,7 @@ fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
                                 Opt.Programs -> R.drawable.ic_guide
                                 Opt.Record -> R.drawable.ic_record
                                 Opt.Restart -> R.drawable.tv_ic_restart
+                                Opt.More -> if (more) R.drawable.ic_back else R.drawable.ic_more
                             },
                             selected = option == opt,
                             modifier = Modifier.focusRequester(optReqs.getValue(opt)),
@@ -447,7 +471,8 @@ fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
                                 when (opt) {
                                     Opt.Favorite -> lib.toggleFavorite(SavedItem("live", ch.id, ch.name, ch.logo, categoryId = ch.categoryId))
                                     Opt.Reload -> live.reload()
-                                    Opt.Programs -> openGrid()
+                                    Opt.More -> { more = !more; option = if (more) CabinaMore[1] else Opt.More; focusOptTick++ }
+                                    Opt.Programs -> if (cabina) { panelOpen = true; pendingPanelFocus = true } else openGrid()
                                     Opt.Restart -> {
                                         val now = System.currentTimeMillis()
                                         val cur = repo.cachedEpg(ch)?.firstOrNull { now in it.start until it.end }
@@ -467,7 +492,7 @@ fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
                         )
                     }
                 }
-                Text(if (panelOpen) "◀▶ opciones   ▲: entrar al panel   Atrás: cerrar" else "◀▶ elegir   OK o ▲: abrir   Atrás: ocultar",
+                if (!cabina) Text(if (panelOpen) "◀▶ opciones   ▲: entrar al panel   Atrás: cerrar" else "◀▶ elegir   OK o ▲: abrir   Atrás: ocultar",
                 style = Type.Small, color = Jx.Muted)
             }
         }
@@ -488,18 +513,18 @@ fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
 @Composable
 internal fun OptionTab(
     label: String, icon: Int, selected: Boolean, modifier: Modifier,
-    onFocused: () -> Unit, onClick: () -> Unit,
+    onFocused: () -> Unit, onClick: () -> Unit, cabina: Boolean = false,
 ) {
-    // Estilo "dock": ícono con su nombre debajo; el enfocado se pinta de celeste
+    // Estilo "dock": ícono con su nombre debajo; el enfocado se pinta de celeste (en la Cabina, de neón)
     FocusSurface(
         onClick = onClick,
-        modifier = modifier.height(58.dp).onFocusChanged { if (it.isFocused) onFocused() },
-        shape = RoundedCornerShape(14.dp),
+        modifier = modifier.height(if (cabina) 54.dp else 58.dp).onFocusChanged { if (it.isFocused) onFocused() },
+        shape = RoundedCornerShape(if (cabina) 12.dp else 14.dp),
         focusedScale = 1.06f,
-        container = if (selected) Color(0x2E22C3EE) else Color.Transparent,
-        content = if (selected) Jx.Accent else Jx.TextSoft,
-        focusedContainer = Jx.Accent,
-        focusedContent = Jx.OnAccent,
+        container = if (selected) (if (cabina) Color(0x2600E5FF) else Color(0x2E22C3EE)) else Color.Transparent,
+        content = if (selected) (if (cabina) Neon else Jx.Accent) else Jx.TextSoft,
+        focusedContainer = if (cabina) Neon else Jx.Accent,
+        focusedContent = if (cabina) Color(0xFF04121A) else Jx.OnAccent,
         ring = false,
     ) {
         Column(Modifier.fillMaxHeight().padding(horizontal = 14.dp), verticalArrangement = Arrangement.Center,
@@ -860,7 +885,10 @@ private fun ProgramsPanel(repo: TvRepo, ch: com.jox3.iptvexo.tv.data.Channel, re
                     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text((if (isNow) "AHORA · " else "") + "${hhmm(p.start)} – ${hhmm(p.end)}",
                             style = Type.Small, color = if (isNow) Jx.Accent else Jx.Muted)
-                        Text(p.label, style = Type.Label, color = Jx.Text, maxLines = if (focused) 2 else 1, overflow = TextOverflow.Ellipsis)
+                        Text(p.label, style = Type.Label, color = Jx.Text, maxLines = if (focused || isNow) 2 else 1, overflow = TextOverflow.Ellipsis)
+                        if (isNow) Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x33FFFFFF))) {
+                            Box(Modifier.fillMaxHeight().fillMaxWidth(((nowMs - p.start).toFloat() / (p.end - p.start).coerceAtLeast(1)).coerceIn(0f, 1f)).background(Neon))
+                        }
                         if (focused && p.meta.isNotBlank()) Text(p.meta, style = Type.Small, color = Jx.Accent, maxLines = 1)
                         if (focused && p.description.isNotBlank()) Text(p.description, style = Type.Small, color = Jx.TextSoft,
                             maxLines = 4, overflow = TextOverflow.Ellipsis)
@@ -964,7 +992,7 @@ private fun Modifier.hud(radius: androidx.compose.ui.unit.Dp = 12.dp) = this
  */
 @Composable
 private fun androidx.compose.foundation.layout.BoxScope.CabinaHud(
-    live: LivePlayback, repo: TvRepo, ch: Channel, index: Int, showZap: Boolean,
+    live: LivePlayback, repo: TvRepo, ch: Channel, index: Int, showZap: Boolean, score: MatchUi? = null,
 ) {
     val pulse by androidx.compose.animation.core.rememberInfiniteTransition(label = "vivo").animateFloat(
         initialValue = 1f, targetValue = 0.25f, label = "punto",
@@ -979,10 +1007,10 @@ private fun androidx.compose.foundation.layout.BoxScope.CabinaHud(
     // Marco de neón
     Box(Modifier.matchParentSize().padding(8.dp).border(1.dp, Neon.copy(alpha = 0.22f), RoundedCornerShape(10.dp)))
 
-    // Arriba a la izquierda: canal
-    Row(Modifier.align(Alignment.TopStart).padding(start = 28.dp, top = 22.dp).hud(14.dp)
-        .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    // Arriba a la izquierda: canal (y, si pasa un partido, su marcador debajo)
+    Column(Modifier.align(Alignment.TopStart).padding(start = 28.dp, top = 22.dp).hud(14.dp)
+        .padding(horizontal = 14.dp, vertical = 10.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(if (index >= 0) "%02d".format(index + 1) else "--", style = Type.Hero, color = Neon)
         RemoteImage(ch.logo, ch.name, Modifier.size(width = 58.dp, height = 40.dp).clip(RoundedCornerShape(8.dp))
             .background(Color(0x22FFFFFF)).padding(3.dp), scale = ContentScale.Fit)
@@ -997,6 +1025,8 @@ private fun androidx.compose.foundation.layout.BoxScope.CabinaHud(
             }
             Text(now?.label ?: live.group.ifBlank { "Sin guía" }, style = Type.Body, color = Jx.TextSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+    }
+    if (score != null) ScoreRow(score)
     }
 
     // Arriba a la derecha: hora y señal
@@ -1038,40 +1068,58 @@ private fun androidx.compose.foundation.layout.BoxScope.CabinaHud(
     }
 }
 
-/**
- * Marcador del partido que se está viendo (si el canal pasa uno de "Partidos de hoy"):
- * con el tablero a la vista sale el marcador; con cada gol, un aviso de unos segundos.
- */
+/** Marcador del partido que pasa este canal (si hay uno) y el aviso de gol ("" si no hay). */
+private class MatchUi(val match: com.jox3.iptvexo.tv.data.Matches.Match?, val goal: String, val scorer: String)
+
 @Composable
-private fun androidx.compose.foundation.layout.BoxScope.MatchOverlay(repo: TvRepo, ch: Channel, showScore: Boolean) {
+private fun rememberMatch(repo: TvRepo, ch: Channel): MatchUi {
     var match by remember(ch.id) { mutableStateOf<com.jox3.iptvexo.tv.data.Matches.Match?>(null) }
     var goal by remember(ch.id) { mutableStateOf("") }
+    var scorer by remember(ch.id) { mutableStateOf("") }
     LaunchedEffect(ch.id) {
         var m = runCatching { com.jox3.iptvexo.tv.data.Matches.forChannel(repo, ch) }.getOrNull() ?: return@LaunchedEffect
         match = m
         while (!m.over) {
             delay(20_000)   // marcador con menos de ~30 s de atraso
             val f = runCatching { com.jox3.iptvexo.tv.data.Matches.refresh(m) }.getOrNull() ?: continue
-            if (f.home.score != m.home.score || f.away.score != m.away.score)
-                goal = "⚽ ¡GOL!  ${f.home.short} ${f.scoreText} ${f.away.short}" + (f.lastGoal.takeIf { it.isNotBlank() }?.let { "\n$it" } ?: "")
+            if (f.home.score != m.home.score || f.away.score != m.away.score) {
+                goal = "¡GOL!"; scorer = f.lastGoal
+            }
             m = f; match = f
         }
     }
-    LaunchedEffect(goal) { if (goal.isNotBlank()) { delay(7_000); goal = "" } }
-    val m = match ?: return
-    Column(Modifier.align(Alignment.TopCenter).padding(top = if (showScore) 96.dp else 26.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (showScore || goal.isNotBlank()) Row(Modifier.hud(10.dp).padding(horizontal = 16.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            RemoteImage(m.home.logo, m.home.short, Modifier.size(24.dp), scale = ContentScale.Fit, showInitials = false)
-            Text(m.home.abbr.ifBlank { m.home.short }, style = Type.Label, color = Jx.Text)
-            Text(m.scoreText, style = Type.H1, color = Jx.Text)
-            Text(m.away.abbr.ifBlank { m.away.short }, style = Type.Label, color = Jx.Text)
-            RemoteImage(m.away.logo, m.away.short, Modifier.size(24.dp), scale = ContentScale.Fit, showInitials = false)
-            Text(m.whenText(), style = Type.Label, color = if (m.live) Color(0xFFFF2D55) else Jx.Muted)
+    LaunchedEffect(goal) { if (goal.isNotBlank()) { delay(8_000); goal = ""; scorer = "" } }
+    return MatchUi(match, goal, scorer)
+}
+
+/** Fila del marcador dentro del tablero (se ilumina en neón con un gol). */
+@Composable
+private fun ScoreRow(ui: MatchUi) {
+    val m = ui.match ?: return
+    val hot = ui.goal.isNotBlank()
+    Column(Modifier.padding(top = 8.dp)
+        .clip(RoundedCornerShape(10.dp))
+        .background(if (hot) Neon else Color(0x2200E5FF))
+        .padding(horizontal = 12.dp, vertical = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val txt = if (hot) Color(0xFF04121A) else Jx.Text
+            if (hot) Text("⚽ ¡GOL!", style = Type.Label, color = txt)
+            RemoteImage(m.home.logo, m.home.short, Modifier.size(22.dp), scale = ContentScale.Fit, showInitials = false)
+            Text(m.home.abbr.ifBlank { m.home.short }, style = Type.Label, color = txt)
+            Text(m.scoreText, style = Type.H2, color = txt)
+            Text(m.away.abbr.ifBlank { m.away.short }, style = Type.Label, color = txt)
+            RemoteImage(m.away.logo, m.away.short, Modifier.size(22.dp), scale = ContentScale.Fit, showInitials = false)
+            Text(m.whenText(), style = Type.Label, color = if (hot) txt else if (m.live) Color(0xFFFF2D55) else Jx.Muted)
         }
-        if (goal.isNotBlank()) Text(goal, style = Type.H2, color = Color(0xFF04121A),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Neon).padding(horizontal = 20.dp, vertical = 10.dp))
+        if (hot && ui.scorer.isNotBlank()) Text(ui.scorer, style = Type.Small, color = Color(0xFF04121A), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Con el tablero oculto, un gol se avisa en el mismo rincón del tablero (no en el centro). */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.GoalCard(ui: MatchUi) {
+    if (ui.match == null || ui.goal.isBlank()) return
+    Box(Modifier.align(Alignment.TopStart).padding(start = 28.dp, top = 22.dp).widthIn(max = 460.dp).hud(14.dp).padding(8.dp)) {
+        ScoreRow(ui)
     }
 }
