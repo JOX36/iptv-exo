@@ -64,12 +64,15 @@ object CrashReporter {
                     val mi = android.os.Debug.MemoryInfo().also { android.os.Debug.getMemoryInfo(it) }
                     val tot = mi.totalPss / 1024L
                     val txt = "total $tot MB (Java ${mb(mi, "summary.java-heap")}, nativa ${mb(mi, "summary.native-heap")}, " +
-                        "gráficos ${mb(mi, "summary.graphics")}, código ${mb(mi, "summary.code")}, otros ${mb(mi, "summary.private-other")})"
+                        "gráficos ${mb(mi, "summary.graphics")}, código ${mb(mi, "summary.code")}, otros ${mb(mi, "summary.private-other")}" +
+                        ", hilos ${threads()}, imágenes ${(runCatching { coil.Coil.imageLoader(c).memoryCache?.size }.getOrNull() ?: 0) / 1_048_576} MB" +
+                        (prefs(c).getString("video", "")?.takeIf { it.isNotBlank() }?.let { ", video $it" } ?: "") + ")"
                     val p = prefs(c)
                     val ed = p.edit().putString("mem", txt)
                     if (tot > p.getLong("memMaxV", 0L)) ed.putLong("memMaxV", tot).putString("memMax", txt + " · " + (p.getString("crumb", "") ?: ""))
                     ed.apply()
-                    if (tot > limit) {
+                    // También si la memoria nativa (video, imágenes) se dispara aunque el total aún no
+                    if (tot > limit || mb(mi, "summary.native-heap") > total * 0.20) {
                         android.util.Log.w("JOX3", "Memoria alta ($txt): se vacían las imágenes")
                         android.os.Handler(android.os.Looper.getMainLooper()).post {
                             runCatching { coil.Coil.imageLoader(c).memoryCache?.clear() }
@@ -101,6 +104,22 @@ object CrashReporter {
         prefs(ctx).edit().remove("mem").remove("memMax").remove("memMaxV").remove("memPress").apply()
     }
 
+    /** Versión + cuál de las 3 apps ("1.1.999 envivo"), para saber dónde fue el cierre. */
+    private fun verTag(ctx: Context): String =
+        (runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "") +
+            " " + com.jox3.iptvexo.BuildConfig.APP_MODE
+
+    /** Dato del video que se está viendo (decodificador y tamaño), se adjunta a la medida de memoria. */
+    @JvmStatic
+    fun video(text: String) {
+        val c = app ?: return
+        runCatching { prefs(c).edit().putString("video", sanitize(text).take(100)).apply() }
+    }
+
+    private fun threads(): String = runCatching {
+        java.io.File("/proc/self/status").readLines().firstOrNull { it.startsWith("Threads:") }?.substringAfter(":")?.trim().orEmpty()
+    }.getOrDefault("")
+
     /** Memoria del equipo, para saber si los cierres son de TV Box con poca RAM. */
     private fun ram(ctx: Context): String = runCatching {
         val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
@@ -117,7 +136,7 @@ object CrashReporter {
             val entry = JSONObject()
                 .put("time", System.currentTimeMillis())
                 .put("fatal", fatal)
-                .put("version", runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "")
+                .put("version", verTag(ctx))
                 .put("device", "${Build.MANUFACTURER} ${Build.MODEL}")
                 .put("android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
                 .put("tv", ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK))
@@ -149,7 +168,7 @@ object CrashReporter {
     private fun exitEntry(ctx: Context, type: String, msg: String, doing: String, trace: String, extra: String = "") = JSONObject()
         .put("time", System.currentTimeMillis())
         .put("fatal", true)
-        .put("version", runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "")
+        .put("version", verTag(ctx))
         .put("device", "${Build.MANUFACTURER} ${Build.MODEL}")
         .put("android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         .put("tv", ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK))

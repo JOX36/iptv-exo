@@ -403,7 +403,9 @@ object Matches {
             idx.channels.filter { sportsRe.containsMatchIn(fold(it.name)) }.distinctBy { it.id }.take(220)
         }
         val rows = coroutineScope {
-            chans.map { c -> async { c to runCatching { repo.epg(c) }.getOrDefault(emptyList()) } }.awaitAll()
+            val now = System.currentTimeMillis()
+            chans.map { c -> async { c to runCatching { repo.epg(c) }.getOrDefault(emptyList())
+                .filter { it.end > now - 3 * 3600_000L && it.start < now + 12 * 3600_000L } } }.awaitAll()
         }.filter { it.second.isNotEmpty() }
         synchronized(tables) { tables[acc] = Table(System.currentTimeMillis(), rows) }
         rows
@@ -416,7 +418,8 @@ object Matches {
     }
 
     /** Canales de tus listas que pasan el partido. */
-    suspend fun channelsFor(repo: TvRepo, m: Match): Found {
+    /** [deep] = también revisa la guía de todos los canales deportivos (solo desde la pantalla de Partidos). */
+    suspend fun channelsFor(repo: TvRepo, m: Match, deep: Boolean = true): Found {
         val acc = repo.api.account.key
         val key = acc + "|" + m.id
         if (m.over) return Found.NONE   // ya terminó: no tiene sentido mandar a un canal
@@ -429,7 +432,8 @@ object Matches {
             }
         }
         val idx = repo.peekIndex() ?: runCatching { repo.searchIndex() }.getOrNull() ?: return Found.NONE
-        val table = runCatching { sportsGuide(repo, idx) }.getOrDefault(emptyList())
+        // Sin "deep" (al cambiar de canal en la Cabina) no se carga la guía de 200 canales: gasta memoria
+        val table = if (deep) runCatching { sportsGuide(repo, idx) }.getOrDefault(emptyList()) else emptyList()
         val h = teamTerms(m.home).map(::word); val a = teamTerms(m.away).map(::word)
         fun names(p: EpgItem): Boolean { val t = fold(p.title + " " + p.episode); return h.any { it.containsMatchIn(t) } && a.any { it.containsMatchIn(t) } }
         fun other(p: EpgItem): Boolean { val t = fold(p.title); return vsRe.containsMatchIn(t) && !names(p) }
@@ -488,6 +492,7 @@ object Matches {
             }
         }
         val f = Found(out.values.take(8), false, tvNames)
+        if (!deep) return f   // resultado a medias: no se guarda (la pantalla de Partidos hará la búsqueda completa)
         synchronized(found) { found[key] = System.currentTimeMillis() to f }; persist()
         return f
     }
@@ -517,7 +522,7 @@ object Matches {
         onChannel(repo, ch)?.let { return it }
         runCatching { load() }
         for (m in today.value.filter { it.live }) {
-            val f = runCatching { channelsFor(repo, m) }.getOrDefault(Found.NONE)
+            val f = runCatching { channelsFor(repo, m, deep = false) }.getOrDefault(Found.NONE)
             if (f.sure && f.channels.any { it.id == ch.id }) return m
         }
         return null
