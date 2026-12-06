@@ -263,6 +263,34 @@ object Tmdb {
         return res.optJSONObject(0)
     }
 
+    /** Lo más visto hoy en el mundo (películas y series mezcladas), para el Top 10 de JOX3 Cine. */
+    data class Trend(val type: String, val title: String, val original: String, val year: String,
+                     val overview: String, val poster: String, val backdrop: String, val rating: Float)
+
+    @Volatile private var trendCache: Pair<Long, List<Trend>>? = null
+
+    suspend fun trending(ctx: Context): List<Trend> = withContext(Dispatchers.IO) {
+        trendCache?.let { (t, l) -> if (System.currentTimeMillis() - t < 6 * 3600_000L && l.isNotEmpty()) return@withContext l }
+        val k = key(ctx); if (k.length < 20) return@withContext emptyList()
+        val out = ArrayList<Trend>()
+        for (page in 1..2) {
+            val arr = runCatching { get(k, "trending/all/day", "language=es-MX&page=$page").optJSONArray("results") }.getOrNull() ?: continue
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val type = o.optString("media_type"); if (type != "movie" && type != "tv") continue
+                fun img(p: String, size: String) = o.optString(p).takeIf { it.isNotBlank() && it != "null" }?.let { IMG + size + it }.orEmpty()
+                out += Trend(type,
+                    o.optString(if (type == "movie") "title" else "name"),
+                    o.optString(if (type == "movie") "original_title" else "original_name"),
+                    o.optString(if (type == "movie") "release_date" else "first_air_date").take(4),
+                    o.optString("overview"), img("poster_path", "w342"), img("backdrop_path", "w1280"),
+                    o.optDouble("vote_average", 0.0).toFloat())
+            }
+        }
+        if (out.isNotEmpty()) trendCache = System.currentTimeMillis() to out
+        out
+    }
+
     private fun get(k: String, path: String, query: String = ""): JSONObject {
         val v4 = k.length > 40
         val url = buildString {

@@ -444,7 +444,7 @@ private fun MainShell(
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     key(section) {
                         when (section) {
-                            Route.Home -> HomeScreen(repo, nav, host)
+                            Route.Home -> if (com.jox3.iptvexo.AppMode.cine) CineHomeScreen(repo, nav, host) else HomeScreen(repo, nav, host)
                             Route.Search -> SearchScreen(repo, nav, host, account, allAccounts, onSwitch)
                             Route.Live -> LiveScreen(repo, host)
                             Route.Matches -> com.jox3.iptvexo.tv.screens.MatchesScreen(repo)
@@ -570,7 +570,7 @@ private val railItems = listOf(
     RailItem(Route.Matches, R.drawable.tv_ic_ball, "Partidos de hoy"),
     RailItem(Route.Movies, R.drawable.tv_ic_movie, "Películas"),
     RailItem(Route.Series, R.drawable.tv_ic_series, "Series"),
-    RailItem(Route.Favorites, R.drawable.tv_ic_star, "Favoritos"),
+    RailItem(Route.Favorites, R.drawable.tv_ic_star, if (com.jox3.iptvexo.AppMode.cine) "Mi lista" else "Favoritos"),
 ).filter {
     // Cada app muestra solo sus secciones
     when (it.route) {
