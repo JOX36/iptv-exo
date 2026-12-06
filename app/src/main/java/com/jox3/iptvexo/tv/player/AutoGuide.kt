@@ -2,7 +2,7 @@ package com.jox3.iptvexo.tv.player
 
 import android.content.Context
 import android.graphics.Bitmap
-import com.jox3.iptvexo.CloudSync
+import com.jox3.iptvexo.tv.data.CloudSync
 import com.jox3.iptvexo.tv.data.Channel
 import com.jox3.iptvexo.tv.data.ExternalEpg
 import com.jox3.iptvexo.tv.data.Matches
