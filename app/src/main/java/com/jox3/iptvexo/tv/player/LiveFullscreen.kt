@@ -191,6 +191,12 @@ fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
     var more by remember { mutableStateOf(false) }   // Cabina: "Más" muestra el resto de botones
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var bars by remember { mutableStateOf(true) }
+    // Guía automática: a los 40 s de ver el canal, revisa si su guía corresponde a lo que se ve
+    LaunchedEffect(ch.id) {
+        delay(40_000)
+        if (live.current?.id != ch.id || live.status != null) return@LaunchedEffect
+        AutoGuide.check(ctx, repo, ch)?.let { msg -> android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_LONG).show() }
+    }
     var option by remember { mutableStateOf<Opt?>(null) }        // opción con el foco (decide el panel)
     var inPanel by remember { mutableStateOf(false) }            // el foco está dentro del panel
     var rootFocused by remember { mutableStateOf(false) }

@@ -547,3 +547,31 @@ export async function aiSkip(req, env) {
     return json({ ok: false, error: "ia no disponible" }, 503);
   }
 }
+
+// ── Guía automática con IA: ¿cuál guía corresponde a lo que se ve en el canal? ──
+
+const GUIDE_PROMPT = `Eres el asistente de una app de TV en vivo. Te doy una FOTO de lo que se ve ahora en un canal,
+el nombre del canal ("n"), lo que dice su guía actual ("cur") y una lista de guías candidatas ("g", índice desde 0),
+cada una con lo que está dando AHORA ("ahora"). Di cuál guía corresponde a lo que se ve.
+Fíjate en el marcador y los escudos, los nombres de equipos o programas, logos y textos en pantalla.
+Si la guía actual ya coincide, o ninguna candidata coincide CLARAMENTE, responde -1. En la duda, -1.
+Responde SOLO con JSON: {"pick": índice o -1, "sure": true|false, "seen": "qué se ve, en pocas palabras"}`;
+
+export async function aiGuide(req, env) {
+  let body;
+  try { body = await req.json(); } catch { return json({ error: "json inválido" }, 400); }
+  const img = String(body.img || "");
+  if (img.length < 200 || img.length > 500_000 || !/^[A-Za-z0-9+/=]+$/.test(img)) return json({ error: "imagen inválida" }, 400);
+  const g = (Array.isArray(body.g) ? body.g : []).slice(0, 24).map((x) => ({ guia: str(x && x.name, 80), ahora: str(x && x.now, 120) }));
+  if (!g.length) return json({ ok: true, pick: -1 });
+  try {
+    const o = await ask(env, GUIDE_PROMPT, [
+      { type: "text", text: JSON.stringify({ n: str(body.n, 80), cur: str(body.cur, 120), g }) },
+      { type: "image_url", image_url: { url: "data:image/jpeg;base64," + img } },
+    ], 200);
+    const pick = Number.isInteger(o.pick) && o.pick >= 0 && o.pick < g.length ? o.pick : -1;
+    return json({ ok: true, via: lastVia, pick, sure: o.sure === true, seen: str(o.seen, 120) });
+  } catch (e) {
+    return json({ ok: false, error: "ia no disponible" }, 503);
+  }
+}
