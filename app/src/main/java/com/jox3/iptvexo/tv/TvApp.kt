@@ -446,7 +446,7 @@ private fun MainShell(
                         when (section) {
                             Route.Home -> if (com.jox3.iptvexo.AppMode.cine) com.jox3.iptvexo.tv.screens.CineHomeScreen(repo, nav, host) else HomeScreen(repo, nav, host)
                             Route.Search -> SearchScreen(repo, nav, host, account, allAccounts, onSwitch)
-                            Route.Live -> LiveScreen(repo, host)
+                            Route.Live -> if (com.jox3.iptvexo.AppMode.live) com.jox3.iptvexo.tv.screens.OrbitBackdrop() else LiveScreen(repo, host)
                             Route.Matches -> com.jox3.iptvexo.tv.screens.MatchesScreen(repo)
                             Route.Movies -> MoviesScreen(repo, nav)
                             Route.Series -> SeriesScreen(repo, nav)
@@ -464,6 +464,11 @@ private fun MainShell(
 
         // Video en vivo: en la ventanita de vista previa o a pantalla completa
         VideoLayer(live, Modifier.zIndex(2.5f))
+
+        // JOX3 En Vivo: controles de la Órbita encima del video (carrusel de canales y anillo de categorías)
+        if (com.jox3.iptvexo.AppMode.live && section == Route.Live && !live.fullscreen && detail == null) {
+            Box(Modifier.fillMaxSize().zIndex(2.6f)) { com.jox3.iptvexo.tv.screens.OrbitOverlay(repo, nav) }
+        }
 
         // Detalle a pantalla completa
         if (detail != null) {
