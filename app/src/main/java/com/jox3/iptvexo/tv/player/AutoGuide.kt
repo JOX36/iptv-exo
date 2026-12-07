@@ -46,8 +46,14 @@ object AutoGuide {
 
         val nowMs = System.currentTimeMillis()
         val cur = runCatching { repo.epg(ch) }.getOrDefault(emptyList()).firstOrNull { nowMs in it.start until it.end }
-        val choices = runCatching { repo.guideChoices(ch) }.getOrDefault(emptyList())
-            .filter { it.key.isNotEmpty() && it.key != "none" }
+        var choices = runCatching { repo.guideChoices(ch) }.getOrDefault(emptyList())
+            .filter { it.key.isNotEmpty() && it.key != "none" && it.key != TvRepo.MORE_GUIDES }
+        // Sin guías parecidas (ESPN en un TV box de 2 GB…): se busca en las guías de otros países
+        if (choices.size < 2 && !ExternalEpg.searchedMore(ch.name)) {
+            kotlinx.coroutines.suspendCancellableCoroutine<Int> { cont -> ExternalEpg.searchMore(ctx, ch.name) { n -> if (cont.isActive) cont.resumeWith(Result.success(n)) } }
+            choices = runCatching { repo.guideChoices(ch) }.getOrDefault(emptyList())
+                .filter { it.key.isNotEmpty() && it.key != "none" && it.key != TvRepo.MORE_GUIDES }
+        }
         if (choices.isEmpty()) return null
 
         // 1) Sin IA: el partido que pasa este canal

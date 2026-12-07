@@ -10,7 +10,7 @@ import java.util.Locale
  * los canales de tu lista, agrupado por tema. Sale de la guía de internet ya cargada.
  */
 object NowOn {
-    class Item(val ch: Channel, val title: String, val start: Long, val stop: Long)
+    class Item(val ch: Channel, val title: String, val start: Long, val stop: Long, val next: String = "", val nextStart: Long = 0)
 
     private val themes = listOf(
         "Deportes" to Regex("deport|sport|futbol|soccer|liga|partido| vs |tenis|nba|nfl|f1|formula|boxeo|ufc|beisbol|golf|ciclismo"),
@@ -35,12 +35,15 @@ object NowOn {
             for (c in ExternalEpg.channels()) {
                 val ch = map[c.key] ?: continue
                 if (!seen.add(ch.id)) continue
-                val p = c.progs.firstOrNull { now in it.start until it.stop } ?: continue
+                val pi = c.progs.indexOfFirst { now in it.start until it.stop }
+                if (pi < 0) continue
+                val p = c.progs[pi]
+                val nx = c.progs.getOrNull(pi + 1)
                 val text = " " + fold(p.category + " " + p.title + " " + ch.name) + " "
                 val theme = themes.firstOrNull { it.second.containsMatchIn(text) }?.first ?: "Entretenimiento"
-                byTheme.getOrPut(theme) { ArrayList() } += Item(ch, p.title, p.start * 1000, p.stop * 1000)
+                byTheme.getOrPut(theme) { ArrayList() } += Item(ch, p.title, p.start * 1000, p.stop * 1000, nx?.title.orEmpty(), (nx?.start ?: 0) * 1000)
             }
-            (themes.map { it.first } + "Entretenimiento").mapNotNull { t -> byTheme[t]?.take(30)?.let { t to it } }
+            (themes.map { it.first } + "Entretenimiento").mapNotNull { t -> byTheme[t]?.take(40)?.let { t to it } }
         }
     }
 }

@@ -1,5 +1,7 @@
 package com.jox3.iptvexo.tv.player
 
+import kotlinx.coroutines.launch
+
 import com.jox3.iptvexo.tv.data.Channel
 import com.jox3.iptvexo.tv.data.Section
 import com.jox3.iptvexo.tv.data.TvRepo
@@ -43,5 +45,16 @@ object LiveAutoStart {
         val favs = repo.library.favorites.any { it.kind == "live" && it.id == ch.id }
         live.play(ch, list, if (favs) "Favoritos" else "")
         if (fullscreen) live.enterFullscreen()
+        // Mientras se ve el primer canal, se deja listo lo demás (para no esperar al abrir el menú)
+        kotlinx.coroutines.coroutineScope {
+            launch { runCatching { repo.shownCategories(Section.LIVE) } }
+            launch { runCatching { repo.searchIndex(); com.jox3.iptvexo.tv.data.Today.serverChannels(repo) } }
+            launch { runCatching { com.jox3.iptvexo.tv.data.Matches.load() } }
+            launch {
+                for (f in repo.library.favorites.filter { it.kind == "live" }.take(30)) {
+                    runCatching { repo.epg(Channel(f.id, f.name, f.image, f.categoryId, 0)) }
+                }
+            }
+        }
     }
 }

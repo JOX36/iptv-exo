@@ -177,7 +177,11 @@ object ExternalEpg {
         return if (f.exists() && f.length() > 0) f else null
     }
 
-    private fun parseAll(files: List<Pair<String, File>>) {
+    /**
+     * [keep]: si se da, solo se guardan los canales cuyos nombres pasen el filtro (para buscar la guía
+     * de UN canal en muchos archivos sin llenar la memoria). [merge]: se suman a los ya cargados.
+     */
+    private fun parseAll(files: List<Pair<String, File>>, keep: ((List<String>, String) -> Boolean)? = null, merge: Boolean = false) {
         val now = System.currentTimeMillis() / 1000
         val from = now - 4 * 3600
         val to = now + 36 * 3600
@@ -234,14 +238,15 @@ object ExternalEpg {
                                     val id = chId
                                     if (!id.isNullOrBlank()) {
                                         val key = "$code|$id"
-                                        outChans[key] = Chan(key, id, code, names.toList())
+                                        if (keep == null || keep(names, id)) outChans[key] = Chan(key, id, code, names.toList())
                                     }
                                     chId = null
                                 }
                                 "programme" -> {
                                     inProg = false
                                     val c = pCh
-                                    if (c != null && pTitle.isNotEmpty() && pStop > from && pStart < to && pStop > pStart) {
+                                    if (c != null && pTitle.isNotEmpty() && pStop > from && pStart < to && pStop > pStart &&
+                                        (keep == null || outChans.containsKey("$code|$c"))) {
                                         pending.getOrPut(c) { ArrayList() }.add(Prog(pStart, pStop, pTitle, pDesc.take(400),
                                             pIcon.takeIf { it.startsWith("http") }.orEmpty().take(300), pCat, pLive, pNew, pEp))
                                     }
@@ -251,7 +256,7 @@ object ExternalEpg {
                         ev = p.next()
                     }
                     for ((id, list) in pending) {
-                        val ch = outChans["$code|$id"] ?: Chan("$code|$id", id, code, emptyList()).also { outChans["$code|$id"] = it }
+                        val ch = outChans["$code|$id"] ?: (if (keep != null) continue else Chan("$code|$id", id, code, emptyList()).also { outChans["$code|$id"] = it })
                         ch.progs.addAll(list)
                     }
                 }
@@ -262,6 +267,7 @@ object ExternalEpg {
         val idx = HashMap<String, MutableList<Chan>>()
         val natural = HashSet<String>()
         fun put(k: String, c: Chan) { if (k.length >= 2) { val l = idx.getOrPut(k) { ArrayList() }; if (!l.contains(c)) l.add(c) } }
+        if (merge) for ((k, c) in chans) outChans.putIfAbsent(k, c)
         for (c in outChans.values) {
             c.progs.sortBy { it.start }
             put("id:" + c.id.lowercase(Locale.ROOT), c)
@@ -271,6 +277,7 @@ object ExternalEpg {
             (c.names + idFormName(c.id)).forEach { n -> natural.add(tokens(n).joinToString("") + "|" + c.key) }
         }
         chans = outChans
+        if (!merge) moreDone.clear()   // al recargar las guías se pierden las extra: se pueden volver a buscar
         index = idx
         naturalKeys = natural
         matchCache.clear()
@@ -454,6 +461,44 @@ object ExternalEpg {
             .distinctBy { (it.names.firstOrNull() ?: it.id).lowercase(Locale.ROOT) + it.progs.firstOrNull()?.title }
             .take(limit).toList()
     }
+
+    // ── Buscar la guía de UN canal en más archivos (otros países y fuentes) ──
+    // En TV box de 2 GB solo se carga una parte de las guías. Cuando un canal común (ESPN…) no
+    // tiene ninguna, se bajan los demás archivos y se guarda SOLO lo de ese canal (poca memoria).
+
+    private val MORE = listOf("CO1", "AR1", "MX1", "US_SPORTS1", "CL1", "PE1", "EC1", "ES1", "UY1")
+    @Volatile var searchingMore = false; private set
+    private val moreDone = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    /** Busca guías para [name] en todos los archivos. Avisa con cuántas guías nuevas encontró. */
+    fun searchMore(ctx: Context, name: String, onDone: (Int) -> Unit) {
+        val app = ctx.applicationContext
+        val mine = tokens(name).map(::alias).toSet()
+        if (mine.isEmpty() || searchingMore) { onDone(0); return }
+        searchingMore = true
+        Thread {
+            var found = 0
+            try {
+                val before = chans.size
+                val dir = File(app.filesDir, "epg").apply { mkdirs() }
+                val files = MORE.flatMap { OPEN_EPG[it].orEmpty() }.distinct()
+                    .mapNotNull { n -> download(dir, "OE_$n")?.let { "OE_$n" to it } }
+                parseAll(files, keep = { names, id ->
+                    (names + idFormName(id)).any { n -> val o = tokens(n).map(::alias).toSet(); o.isNotEmpty() && mine.all { it in o } }
+                }, merge = true)
+                found = chans.size - before
+                moreDone += mine.joinToString(" ")
+            } catch (e: Throwable) {
+                lastError = "más guías: ${e.message}"
+            } finally {
+                searchingMore = false
+                android.os.Handler(android.os.Looper.getMainLooper()).post { onDone(found) }
+            }
+        }.apply { priority = Thread.MIN_PRIORITY }.start()
+    }
+
+    /** Ya se buscó en más guías para este nombre (en esta apertura de la app). */
+    fun searchedMore(name: String) = tokens(name).map(::alias).toSet().joinToString(" ") in moreDone
 
     // ── IA: canales que no se pudieron emparejar por nombre ──
     // La IA del servidor de JOX3 elige entre las guías más parecidas (o dice que ninguna).
