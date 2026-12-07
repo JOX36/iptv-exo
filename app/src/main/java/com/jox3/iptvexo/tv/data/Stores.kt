@@ -238,6 +238,40 @@ class LibraryStore(context: Context, val accountKey: String, val profileId: Stri
 
     fun resetCatPrefs(section: Section) { prefs.edit().remove("$ns.cats.${section.name}").apply(); catVersion.intValue++ }
 
+    // ── Ocultos (JOX3 En Vivo): categorías y canales que el perfil escondió ──
+    // Clave "cat:<categoría>" o "ch:<categoría>|<canal>" (por nombre: sirve para todas las listas).
+    // Se sincronizan como los favoritos. Orden y nombres propios quedan solo en el equipo.
+    val hidden = androidx.compose.runtime.mutableStateMapOf<String, String>().apply {
+        runCatching { val o = JSONObject(prefs.getString("$ns.hide", "{}") ?: "{}"); o.keys().forEach { put(it, o.optString(it)) } }
+    }
+    private fun saveHidden() { prefs.edit().putString("$ns.hide", JSONObject(hidden.toMap()).toString()).apply() }
+
+    fun isHidden(key: String) = hidden.containsKey(key)
+
+    fun hide(key: String, label: String) {
+        hidden[key] = label; saveHidden()
+        markChange("hide", "h", key, JSONObject().put("label", label), System.currentTimeMillis())
+    }
+
+    fun unhide(key: String) {
+        if (hidden.remove(key) == null) return
+        saveHidden()
+        markChange("hide", "h", key, null, System.currentTimeMillis())
+    }
+
+    /** Orden y nombres propios de las categorías de En Vivo (clave → posición / nombre). */
+    fun liveCatOrder(): List<String> = runCatching {
+        val a = JSONArray(prefs.getString("$ns.lorder", "[]") ?: "[]"); (0 until a.length()).map { a.optString(it) }
+    }.getOrDefault(emptyList())
+    fun setLiveCatOrder(keys: List<String>) { prefs.edit().putString("$ns.lorder", JSONArray(keys).toString()).apply(); catVersion.intValue++ }
+    fun liveCatNames(): Map<String, String> = runCatching {
+        val o = JSONObject(prefs.getString("$ns.lnames", "{}") ?: "{}"); o.keys().asSequence().associateWith { o.optString(it) }
+    }.getOrDefault(emptyMap())
+    fun renameLiveCat(key: String, name: String?) {
+        val m = liveCatNames().toMutableMap(); if (name.isNullOrBlank()) m.remove(key) else m[key] = name.trim()
+        prefs.edit().putString("$ns.lnames", JSONObject(m.toMap()).toString()).apply(); catVersion.intValue++
+    }
+
     // ── "Porque viste…" (última recomendación, para la fila del Inicio) ──
     val because = mutableStateOf(loadBecause())
 
@@ -282,6 +316,7 @@ class LibraryStore(context: Context, val accountKey: String, val profileId: Stri
         val base = 1L
         favorites.forEach { markChange("fav", it.kind, it.id, toJson(it), it.ts.takeIf { t -> t > 0 } ?: base) }
         recentChannels.forEach { markChange("recent", it.kind, it.id, toJson(it), it.ts.takeIf { t -> t > 0 } ?: base) }
+        hidden.forEach { (k, v) -> markChange("hide", "h", k, JSONObject().put("label", v), base) }
         val meta = loadMeta(); val sent = obj("sent")
         meta.keys().forEach { id ->
             val pos = progress.getLong("pos_$id", 0); val dur = progress.getLong("dur_$id", 0)
@@ -347,6 +382,10 @@ class LibraryStore(context: Context, val accountKey: String, val profileId: Stri
             val data = if (deleted) null else runCatching { JSONObject(r.optString("data")) }.getOrNull()
             if (!deleted && data == null) return@forEach
             when (list) {
+                "hide" -> {
+                    if (deleted) { if (hidden.remove(id) != null) saveHidden() }
+                    else { hidden[id] = data!!.optString("label"); saveHidden() }
+                }
                 "fav" -> {
                     val i = favorites.indexOfFirst { it.kind == kind && it.id == id }
                     if (deleted) { if (i >= 0) { favorites.removeAt(i); fav = true } }

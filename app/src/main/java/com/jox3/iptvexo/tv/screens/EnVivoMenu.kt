@@ -70,6 +70,17 @@ private val PaneW = 330.dp
 private val CatText = Type.H2.copy(fontSize = 22.sp)
 private val ChText = Type.H2.copy(fontSize = 17.sp)
 private const val FAV = "__fav"
+private const val HIDDEN = "__hidden"
+
+/** Clave de una categoría para ocultar/ordenar/renombrar (la misma en todas las listas). */
+private fun catKey(c: Category) = if (c.id.startsWith("merged:")) c.id.removePrefix("merged:") else com.jox3.iptvexo.tv.data.MergedCats.keyOf(c.name)
+private fun chHideKey(cat: Category, ch: Channel) = "ch:" + catKey(cat) + "|" + com.jox3.iptvexo.tv.data.MergedCats.chKey(ch.name)
+
+/** Qué menú pequeño está abierto (mantener OK). */
+private sealed class Ask {
+    class CatAsk(val cat: Category, val order: List<Category>) : Ask()
+    class ChAsk(val cat: Category, val ch: Channel) : Ask()
+}
 private const val RECENT = "__recent"
 
 /**
@@ -107,6 +118,9 @@ fun EnVivoMenu(repo: TvRepo, nav: Nav, accounts: List<com.jox3.iptvexo.tv.data.A
     var pane by remember { mutableStateOf(Pane.None) }
     var cat by remember { mutableStateOf<Category?>(null) }
     var theme by remember { mutableStateOf<String?>(null) }
+    var ask by remember { mutableStateOf<Ask?>(null) }
+    var renaming by remember { mutableStateOf<Category?>(null) }
+    var guideFor by remember { mutableStateOf<Channel?>(null) }
     val railReq = remember { FocusRequester() }
     val paneReq = remember { FocusRequester() }
 
@@ -122,6 +136,9 @@ fun EnVivoMenu(repo: TvRepo, nav: Nav, accounts: List<com.jox3.iptvexo.tv.data.A
         if (ev.nativeKeyEvent.keyCode != android.view.KeyEvent.KEYCODE_BACK) return@onPreviewKeyEvent false
         // Atrás: canales → categorías → barra → volver al canal a pantalla completa
         if (ev.type == KeyEventType.KeyUp) when {
+            ask != null -> ask = null
+            renaming != null -> renaming = null
+            guideFor != null -> guideFor = null
             pane == Pane.Cats && cat != null -> cat = null
             pane == Pane.Now && theme != null -> theme = null
             pane != Pane.None -> pane = Pane.None
@@ -149,8 +166,16 @@ fun EnVivoMenu(repo: TvRepo, nav: Nav, accounts: List<com.jox3.iptvexo.tv.data.A
             // ── Un solo panel a la izquierda (semitransparente: el canal se sigue viendo) ──
             val c = cat; val t = theme
             when (pane) {
-                Pane.Cats -> if (c == null) CatsPane(repo, accounts, paneReq) { cat = it } else ChannelsPane(repo, c, paneReq, ::watch)
-                Pane.Favs -> ChannelsPane(repo, Category(FAV, "Favoritos"), paneReq, ::watch)
+                Pane.Cats -> when {
+                    renaming != null -> RenamePane(renaming!!, paneReq) { name ->
+                        repo.library.renameLiveCat(catKey(renaming!!), name); renaming = null }
+                    guideFor != null -> GuidePane(repo, guideFor!!, paneReq)
+                    c == null -> CatsPane(repo, accounts, paneReq, onLong = { cc, order -> ask = Ask.CatAsk(cc, order) }) { cat = it }
+                    c.id == HIDDEN -> HiddenPane(repo, paneReq)
+                    else -> ChannelsPane(repo, c, paneReq, ::watch, onLong = { ch -> ask = Ask.ChAsk(c, ch) })
+                }
+                Pane.Favs -> if (guideFor != null) GuidePane(repo, guideFor!!, paneReq)
+                    else ChannelsPane(repo, Category(FAV, "Favoritos"), paneReq, ::watch, onLong = { ch -> ask = Ask.ChAsk(Category(FAV, "Favoritos"), ch) })
                 Pane.Now -> NowPane(repo, t, paneReq, onTheme = { theme = it }) { ch, list -> watch(ch, list, t ?: "Qué dan ahora") }
                 Pane.Sports -> Box(Modifier.width(720.dp).fillMaxHeight().background(Glass)) { MatchesScreen(repo) }
                 Pane.Search -> SearchPane(repo, paneReq, ::watch)
@@ -158,8 +183,11 @@ fun EnVivoMenu(repo: TvRepo, nav: Nav, accounts: List<com.jox3.iptvexo.tv.data.A
             }
         }
     }
+    // Menú pequeño (mantener OK) encima de todo
+    ask?.let { a -> AskMenu(repo, a, onClose = { ask = null }, onRename = { renaming = it; ask = null }, onGuide = { guideFor = it; ask = null }) }
     // El foco entra en lo que se abrió; al cerrar, vuelve a la barra
-    LaunchedEffect(pane, cat?.id, theme) {
+    LaunchedEffect(pane, cat?.id, theme, ask, renaming, guideFor) {
+        if (ask != null) return@LaunchedEffect
         delay(140)
         runCatching { if (pane == Pane.None) railReq.requestFocus() else if (pane != Pane.Sports) paneReq.requestFocus() }
     }
@@ -182,7 +210,8 @@ private fun PaneTitle(t: String) = Text(t, style = Type.H1, color = Neon, maxLin
     modifier = Modifier.padding(start = 18.dp, end = 12.dp, top = 22.dp, bottom = 8.dp))
 
 @Composable
-private fun CatsPane(repo: TvRepo, accounts: List<com.jox3.iptvexo.tv.data.Account>, req: FocusRequester, onPick: (Category) -> Unit) {
+private fun CatsPane(repo: TvRepo, accounts: List<com.jox3.iptvexo.tv.data.Account>, req: FocusRequester,
+                     onLong: (Category, List<Category>) -> Unit, onPick: (Category) -> Unit) {
     val sel: Category? = null
     val lib = repo.library
     val catV = lib.catVersion.intValue
@@ -198,13 +227,26 @@ private fun CatsPane(repo: TvRepo, accounts: List<com.jox3.iptvexo.tv.data.Accou
     }
     Column(Modifier.width(PaneW).fillMaxHeight().background(Glass)) {
         PaneTitle("Categorías")
-        val all = listOf(Category(FAV, "Favoritos"), Category(RECENT, "Recientes")) + cats.orEmpty()
+        // Ocultas fuera; las que tienen orden propio arriba; nombres propios
+        val hiddenN = lib.hidden.size
+        val names = remember(catV) { lib.liveCatNames() }
+        val order = remember(catV) { lib.liveCatOrder() }
+        val shown = remember(cats, hiddenN, catV) {
+            val pos = order.withIndex().associate { it.value to it.index }
+            cats.orEmpty().filter { !lib.isHidden("cat:" + catKey(it)) }
+                .map { c -> names[catKey(c)]?.let { Category(c.id, it) } ?: c }
+                .withIndex().sortedBy { (i, c) -> pos[catKey(c)] ?: (100_000 + i) }.map { it.value }
+        }
+        val all = listOf(Category(FAV, "Favoritos"), Category(RECENT, "Recientes")) + shown +
+            (if (lib.hidden.isNotEmpty()) listOf(Category(HIDDEN, "Ocultos (${lib.hidden.size})")) else emptyList())
         if (cats == null) Text("Cargando…", style = Type.Label, color = Jx.TextSoft, modifier = Modifier.padding(18.dp))
         else LazyColumn(Modifier.fillMaxSize().focusRequester(req), contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)) {
             items(all, key = { it.id }) { c ->
                 val on = c.id == sel?.id
-                FocusSurface(onClick = { onPick(c) }, modifier = Modifier.fillMaxWidth().height(48.dp),
+                FocusSurface(onClick = { onPick(c) },
+                    onLongClick = { if (c.id != FAV && c.id != RECENT && c.id != HIDDEN) onLong(c, shown) },
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
                     container = if (on) Color(0x3300E5FF) else Color.Transparent, content = if (on) Neon else Jx.Text,
                     focusedContainer = Neon, focusedContent = Color(0xFF04121A), focusedScale = 1.02f) {
                     Box(Modifier.fillMaxSize().padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
@@ -222,7 +264,8 @@ private fun CatsPane(repo: TvRepo, accounts: List<com.jox3.iptvexo.tv.data.Accou
 }
 
 @Composable
-private fun ChannelsPane(repo: TvRepo, cat: Category, req: FocusRequester, onWatch: (Channel, List<Channel>, String) -> Unit) {
+private fun ChannelsPane(repo: TvRepo, cat: Category, req: FocusRequester, onWatch: (Channel, List<Channel>, String) -> Unit,
+                         onLong: ((Channel) -> Unit)? = null) {
     val lib = repo.library
     val live = LocalLive.current
     val favKey = if (cat.id == FAV) lib.favorites.size else -1
@@ -239,7 +282,8 @@ private fun ChannelsPane(repo: TvRepo, cat: Category, req: FocusRequester, onWat
     val name = com.jox3.iptvexo.tv.data.Names.categoryLabel(cat.name)
     Column(Modifier.width(PaneW).fillMaxHeight().background(Glass)) {
         PaneTitle(name)
-        val l = chans
+        val hiddenN = lib.hidden.size
+        val l = remember(chans, hiddenN) { chans?.filter { !lib.isHidden(chHideKey(cat, it)) } }
         when {
             l == null -> Text("Cargando canales…", style = Type.Label, color = Jx.TextSoft, modifier = Modifier.padding(18.dp))
             l.isEmpty() -> Text(if (cat.id == FAV) "Aún no tienes favoritos. En un canal, mantén OK para agregarlo." else "Sin canales",
@@ -249,7 +293,7 @@ private fun ChannelsPane(repo: TvRepo, cat: Category, req: FocusRequester, onWat
                 itemsIndexed(l, key = { _, c -> c.id }) { _, ch ->
                     ChannelLine(repo, ch, playing = live.current?.id == ch.id, fav = lib.isFavorite("live", ch.id),
                         onClick = { onWatch(ch, l, name) },
-                        onLong = { lib.toggleFavorite(SavedItem("live", ch.id, ch.name, ch.logo, categoryId = ch.categoryId)) })
+                        onLong = { onLong?.invoke(ch) ?: lib.toggleFavorite(SavedItem("live", ch.id, ch.name, ch.logo, categoryId = ch.categoryId)) })
                 }
             }
         }
@@ -408,6 +452,138 @@ private fun SearchPane(repo: TvRepo, req: FocusRequester, onWatch: (Channel, Lis
                         ChannelLine(repo, ch, playing = live.current?.id == ch.id, fav = lib.isFavorite("live", ch.id),
                             onClick = { lib.addSearch(q); onWatch(ch, results, "Búsqueda") },
                             onLong = { lib.toggleFavorite(SavedItem("live", ch.id, ch.name, ch.logo, categoryId = ch.categoryId)) })
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+/** Menú pequeño al mantener OK sobre una categoría o un canal. */
+@Composable
+private fun AskMenu(repo: TvRepo, a: Ask, onClose: () -> Unit, onRename: (Category) -> Unit, onGuide: (Channel) -> Unit) {
+    val lib = repo.library
+    val first = remember { FocusRequester() }
+    val opts: List<Pair<String, () -> Unit>> = when (a) {
+        is Ask.CatAsk -> {
+            val k = catKey(a.cat)
+            val keys = a.order.map(::catKey)
+            fun move(d: Int) {
+                val l = keys.toMutableList(); val i = l.indexOf(k); val j = i + d
+                if (i >= 0 && j in l.indices) { l.removeAt(i); l.add(j, k); lib.setLiveCatOrder(l) }
+            }
+            listOf(
+                "Ocultar categoría" to { lib.hide("cat:$k", com.jox3.iptvexo.tv.data.Names.categoryLabel(a.cat.name)); onClose() },
+                "Renombrar" to { onRename(a.cat) },
+                "Subir" to { move(-1); onClose() },
+                "Bajar" to { move(1); onClose() },
+                "Cancelar" to onClose,
+            )
+        }
+        is Ask.ChAsk -> {
+            val fav = lib.isFavorite("live", a.ch.id)
+            listOf(
+                (if (fav) "Quitar de favoritos" else "Agregar a favoritos") to {
+                    lib.toggleFavorite(SavedItem("live", a.ch.id, a.ch.name, a.ch.logo, categoryId = a.ch.categoryId)); onClose() },
+            ) + (if (a.cat.id != FAV && a.cat.id != RECENT) listOf(
+                "Ocultar canal" to { lib.hide(chHideKey(a.cat, a.ch), a.ch.name + " · " + com.jox3.iptvexo.tv.data.Names.categoryLabel(a.cat.name)); onClose() },
+            ) else emptyList()) + listOf(
+                "Elegir guía" to { onGuide(a.ch) },
+                "Cancelar" to onClose,
+            )
+        }
+    }
+    val title = when (a) { is Ask.CatAsk -> com.jox3.iptvexo.tv.data.Names.categoryLabel(a.cat.name); is Ask.ChAsk -> a.ch.name }
+    Box(Modifier.fillMaxSize().background(Color(0x66000000)), contentAlignment = Alignment.Center) {
+        Column(Modifier.width(340.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xF0081018))
+            .padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(title, style = Type.H2, color = Neon, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 6.dp))
+            opts.forEachIndexed { i, (label, act) ->
+                FocusSurface(onClick = act, modifier = Modifier.fillMaxWidth().height(48.dp).then(if (i == 0) Modifier.focusRequester(first) else Modifier),
+                    container = Color(0x22FFFFFF), focusedContainer = Neon, focusedContent = Color(0xFF04121A), focusedScale = 1.03f) {
+                    Box(Modifier.fillMaxSize().padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
+                        Text(label, style = CatText.copy(fontSize = 18.sp))
+                    }
+                }
+            }
+        }
+    }
+    LaunchedEffect(a) { delay(60); runCatching { first.requestFocus() } }
+}
+
+/** "Ocultos": todo lo que escondiste; OK lo vuelve a mostrar. */
+@Composable
+private fun HiddenPane(repo: TvRepo, req: FocusRequester) {
+    val lib = repo.library
+    val items = lib.hidden.entries.sortedBy { it.value.lowercase() }.map { it.key to it.value }
+    Column(Modifier.width(PaneW).fillMaxHeight().background(Glass)) {
+        PaneTitle("Ocultos")
+        Text("OK: volver a mostrar", style = Type.Small, color = Jx.Muted, modifier = Modifier.padding(start = 18.dp, bottom = 8.dp))
+        if (items.isEmpty()) Text("No hay nada oculto", style = Type.Body, color = Jx.TextSoft, modifier = Modifier.padding(18.dp))
+        else LazyColumn(Modifier.fillMaxSize().focusRequester(req), contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            items(items, key = { it.first }) { (k, label) ->
+                FocusSurface(onClick = { lib.unhide(k) }, modifier = Modifier.fillMaxWidth().height(56.dp),
+                    container = Color.Transparent, focusedContainer = Neon, focusedContent = Color(0xFF04121A), focusedScale = 1.02f) {
+                    Column(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalArrangement = Arrangement.Center) {
+                        Text(label, style = Type.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (k.startsWith("cat:")) "Categoría" else "Canal", style = Type.Small, color = Jx.Muted)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Cambiar el nombre de una categoría (solo en este perfil). */
+@Composable
+private fun RenamePane(cat: Category, req: FocusRequester, onDone: (String?) -> Unit) {
+    var q by remember(cat.id) { mutableStateOf(com.jox3.iptvexo.tv.data.Names.categoryLabel(cat.name)) }
+    Column(Modifier.width(400.dp).fillMaxHeight().background(Glass).padding(start = 18.dp, end = 10.dp)) {
+        PaneTitle("Renombrar")
+        Text(q.ifBlank { "Nombre…" }, style = Type.H2, color = Jx.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0x55000000)).padding(horizontal = 14.dp, vertical = 10.dp))
+        Spacer(Modifier.height(12.dp))
+        listOf("abcdefg", "hijklmn", "ñopqrst", "uvwxyz+", "1234567", "890").forEachIndexed { r, keys ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 6.dp)) {
+                keys.forEachIndexed { k, ch ->
+                    Key(ch.toString(), Modifier.width(42.dp).then(if (r == 0 && k == 0) Modifier.focusRequester(req) else Modifier)) {
+                        q += if (q.isEmpty() || q.endsWith(" ")) ch.uppercaseChar() else ch }
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Key("Espacio", Modifier.width(100.dp)) { q += " " }
+            Key("Borrar", Modifier.width(90.dp)) { q = q.dropLast(1) }
+            Key("Limpiar", Modifier.width(90.dp)) { q = "" }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Key("Guardar", Modifier.width(140.dp)) { onDone(q) }
+            Key("Nombre original", Modifier.width(170.dp)) { onDone(null) }
+        }
+    }
+}
+
+/** Elegir guía de un canal desde el menú (como en el reproductor), con lo que da cada guía ahora. */
+@Composable
+private fun GuidePane(repo: TvRepo, ch: Channel, req: FocusRequester) {
+    val v = repo.epgVersion.intValue
+    val choices by produceState<List<TvRepo.GuideChoice>?>(null, ch.id, v) { value = runCatching { repo.guideChoices(ch) }.getOrDefault(emptyList()) }
+    Column(Modifier.width(420.dp).fillMaxHeight().background(Glass)) {
+        PaneTitle("Guía · " + ch.name)
+        val l = choices
+        if (l == null) Text("Buscando guías…", style = Type.Body, color = Jx.TextSoft, modifier = Modifier.padding(18.dp))
+        else LazyColumn(Modifier.fillMaxSize().focusRequester(req), contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            items(l, key = { it.key.ifBlank { "auto" } }) { c ->
+                FocusSurface(onClick = { repo.chooseGuide(ch, c.key) }, modifier = Modifier.fillMaxWidth(),
+                    container = if (c.selected) Color(0x3300E5FF) else Color.Transparent, focusedContainer = Color(0xE6102030), focusedScale = 1.02f) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text((if (c.selected) "✓ " else "") + c.name, style = Type.Label, color = if (c.selected) Neon else Jx.Text, maxLines = 2)
+                        if (c.now.isNotBlank()) Text("Ahora: " + c.now, style = Type.Small, color = Jx.TextSoft, maxLines = 2)
+                        if (c.next.isNotBlank()) Text("Luego · " + c.next, style = Type.Small, color = Jx.Muted, maxLines = 1)
                     }
                 }
             }
