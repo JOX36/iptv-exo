@@ -39,6 +39,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import com.jox3.iptvexo.R
 import com.jox3.iptvexo.tv.LocalShellChrome
@@ -64,6 +65,10 @@ private val LiveRed = Color(0xFFFF2D55)
 /** Fondo de los paneles: oscuro pero transparente, para seguir viendo el canal detrás. */
 private val Glass = Color(0x99060A12)
 private val GlassRail = Color(0xB3060A12)
+/** Los paneles ocupan un tercio de la pantalla (el canal se sigue viendo en los otros dos). */
+private val PaneW = 330.dp
+private val CatText = Type.H2.copy(fontSize = 22.sp)
+private val ChText = Type.H2.copy(fontSize = 17.sp)
 private const val FAV = "__fav"
 private const val RECENT = "__recent"
 
@@ -173,7 +178,8 @@ private fun RailBtn(icon: Int, label: String, modifier: Modifier, selected: Bool
 }
 
 @Composable
-private fun PaneTitle(t: String) = Text(t, style = Type.H1, color = Neon, modifier = Modifier.padding(start = 22.dp, top = 26.dp, bottom = 12.dp))
+private fun PaneTitle(t: String) = Text(t, style = Type.H1, color = Neon, maxLines = 1, overflow = TextOverflow.Ellipsis,
+    modifier = Modifier.padding(start = 18.dp, end = 12.dp, top = 22.dp, bottom = 8.dp))
 
 @Composable
 private fun CatsPane(repo: TvRepo, req: FocusRequester, onPick: (Category) -> Unit) {
@@ -181,7 +187,7 @@ private fun CatsPane(repo: TvRepo, req: FocusRequester, onPick: (Category) -> Un
     val lib = repo.library
     val catV = lib.catVersion.intValue
     val cats by produceState<List<Category>?>(null, catV) { value = runCatching { repo.shownCategories(Section.LIVE) }.getOrDefault(emptyList()) }
-    Column(Modifier.width(520.dp).fillMaxHeight().background(Glass)) {
+    Column(Modifier.width(PaneW).fillMaxHeight().background(Glass)) {
         PaneTitle("Categorías")
         val all = listOf(Category(FAV, "Favoritos"), Category(RECENT, "Recientes")) + cats.orEmpty()
         if (cats == null) Text("Cargando…", style = Type.Label, color = Jx.TextSoft, modifier = Modifier.padding(18.dp))
@@ -189,11 +195,11 @@ private fun CatsPane(repo: TvRepo, req: FocusRequester, onPick: (Category) -> Un
             verticalArrangement = Arrangement.spacedBy(2.dp)) {
             items(all, key = { it.id }) { c ->
                 val on = c.id == sel?.id
-                FocusSurface(onClick = { onPick(c) }, modifier = Modifier.fillMaxWidth().height(64.dp),
+                FocusSurface(onClick = { onPick(c) }, modifier = Modifier.fillMaxWidth().height(48.dp),
                     container = if (on) Color(0x3300E5FF) else Color.Transparent, content = if (on) Neon else Jx.Text,
                     focusedContainer = Neon, focusedContent = Color(0xFF04121A), focusedScale = 1.02f) {
-                    Box(Modifier.fillMaxSize().padding(horizontal = 18.dp), contentAlignment = Alignment.CenterStart) {
-                        Text(com.jox3.iptvexo.tv.data.Names.categoryLabel(c.name), style = Type.H2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Box(Modifier.fillMaxSize().padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
+                        Text(com.jox3.iptvexo.tv.data.Names.categoryLabel(c.name), style = CatText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -216,7 +222,7 @@ private fun ChannelsPane(repo: TvRepo, cat: Category, req: FocusRequester, onWat
         }.getOrDefault(emptyList())
     }
     val name = com.jox3.iptvexo.tv.data.Names.categoryLabel(cat.name)
-    Column(Modifier.width(600.dp).fillMaxHeight().background(Glass)) {
+    Column(Modifier.width(PaneW).fillMaxHeight().background(Glass)) {
         PaneTitle(name)
         val l = chans
         when {
@@ -245,17 +251,17 @@ private fun ChannelLine(repo: TvRepo, ch: Channel, playing: Boolean, fav: Boolea
     val label = title ?: now?.label
     val s = if (title != null) start else now?.start ?: 0
     val e = if (title != null) end else now?.end ?: 0
-    FocusSurface(onClick = onClick, onLongClick = onLong, modifier = Modifier.fillMaxWidth().height(if (next.isNotBlank()) 92.dp else 78.dp),
+    FocusSurface(onClick = onClick, onLongClick = onLong, modifier = Modifier.fillMaxWidth().height(if (next.isNotBlank()) 80.dp else 64.dp),
         container = if (playing) Color(0x3300E5FF) else Color.Transparent,
         focusedContainer = Color(0xE6102030), focusedScale = 1.02f) {
         Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            RemoteImage(ch.logo, ch.name, Modifier.size(52.dp, 40.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x22FFFFFF)),
+            RemoteImage(ch.logo, ch.name, Modifier.size(46.dp, 34.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x22FFFFFF)),
                 scale = androidx.compose.ui.layout.ContentScale.Fit)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (ch.num > 0) Text("%02d".format(ch.num), style = Type.Small, color = Neon)
-                    Text(ch.name, style = Type.H2, color = Jx.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Text(ch.name, style = ChText, color = Jx.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     if (playing) Text("●", style = Type.Small, color = LiveRed)
                     if (fav) Text("★", style = Type.Small, color = Jx.Gold)
                 }
@@ -284,20 +290,20 @@ private fun NowPane(repo: TvRepo, theme: String?, req: FocusRequester, onTheme: 
     val groups by produceState<List<Pair<String, List<NowOn.Item>>>?>(null) { value = runCatching { NowOn.groups(repo) }.getOrDefault(emptyList()) }
     val g = groups
     if (theme == null) {
-        Column(Modifier.width(720.dp).fillMaxHeight().background(Glass)) {
+        Column(Modifier.width(PaneW).fillMaxHeight().background(Glass)) {
             PaneTitle("Qué dan ahora")
             when {
                 g == null -> Text("Mirando la guía…", style = Type.H2, color = Jx.TextSoft, modifier = Modifier.padding(22.dp))
                 g.isEmpty() -> Text("La guía todavía se está cargando. Prueba en un momento.", style = Type.H2, color = Jx.TextSoft, modifier = Modifier.padding(22.dp))
-                else -> androidx.compose.foundation.lazy.grid.LazyVerticalGrid(androidx.compose.foundation.lazy.grid.GridCells.Fixed(2),
-                    Modifier.fillMaxSize().focusRequester(req), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                else -> androidx.compose.foundation.lazy.grid.LazyVerticalGrid(androidx.compose.foundation.lazy.grid.GridCells.Fixed(1),
+                    Modifier.fillMaxSize().focusRequester(req), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(g.size) { i ->
                         val (t, items) = g[i]
-                        FocusSurface(onClick = { onTheme(t) }, modifier = Modifier.fillMaxWidth().height(150.dp), shape = RoundedCornerShape(18.dp),
+                        FocusSurface(onClick = { onTheme(t) }, modifier = Modifier.fillMaxWidth().height(104.dp), shape = RoundedCornerShape(16.dp),
                             container = (themeColor[t] ?: Jx.Surface).copy(alpha = 0.78f), content = Color.White,
                             focusedContainer = themeColor[t] ?: Jx.Surface, focusedContent = Color.White, focusedScale = 1.05f) {
-                            Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                            Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.SpaceBetween) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text(themeIcon[t] ?: "⭐", style = Type.H1)
                                     Text(t, style = Type.H1)
@@ -314,7 +320,7 @@ private fun NowPane(repo: TvRepo, theme: String?, req: FocusRequester, onTheme: 
     }
     val items = g?.firstOrNull { it.first == theme }?.second.orEmpty()
     val fmt = remember { java.text.SimpleDateFormat("h:mm a", java.util.Locale("es")) }
-    Column(Modifier.width(640.dp).fillMaxHeight().background(Glass)) {
+    Column(Modifier.width(PaneW).fillMaxHeight().background(Glass)) {
         PaneTitle((themeIcon[theme] ?: "") + " " + theme)
         val list = items.map { it.ch }
         LazyColumn(Modifier.fillMaxSize().focusRequester(req), contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = 24.dp),
