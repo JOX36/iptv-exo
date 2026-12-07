@@ -467,7 +467,7 @@ private fun MainShell(
 
         // JOX3 En Vivo: menú lateral semitransparente encima del video (sale con Atrás desde pantalla completa)
         if (com.jox3.iptvexo.AppMode.live && section == Route.Live && !live.fullscreen && detail == null) {
-            Box(Modifier.fillMaxSize().zIndex(2.6f)) { com.jox3.iptvexo.tv.screens.EnVivoMenu(repo, nav) }
+            Box(Modifier.fillMaxSize().zIndex(2.6f)) { com.jox3.iptvexo.tv.screens.EnVivoMenu(repo, nav, allAccounts) }
         }
 
         // Detalle a pantalla completa
