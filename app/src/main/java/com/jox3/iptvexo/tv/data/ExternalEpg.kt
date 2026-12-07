@@ -277,6 +277,7 @@ object ExternalEpg {
             (c.names + idFormName(c.id)).forEach { n -> natural.add(tokens(n).joinToString("") + "|" + c.key) }
         }
         chans = outChans
+        if (!merge) moreDone.clear()   // al recargar las guías se pierden las extra: se pueden volver a buscar
         index = idx
         naturalKeys = natural
         matchCache.clear()
