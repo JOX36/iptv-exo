@@ -70,7 +70,7 @@ object MergedCats {
 
     fun find(categoryId: String): Merged? = synchronized(byKey) { byKey[categoryId.removePrefix("merged:")] }
 
-    private fun chKey(name: String): String {
+    fun chKey(name: String): String {
         var s = fold(name).replace(Regex("^\\s*[a-z]{2,3}\\s*[|:\\-]\\s*"), "")
         s = s.replace(Regex("[\\[(][^\\])]*[\\])]"), " ").replace(Regex("[^a-z0-9+ ]"), " ")
             .replace(Regex("\\b(hd|fhd|sd|uhd|4k|hevc|h265|1080p?|720p?|lat|latam|backup|alt)\\b"), " ")

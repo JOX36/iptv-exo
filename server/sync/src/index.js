@@ -25,7 +25,7 @@
 import { aiSearch, aiEpg, aiStatus, aiFrame, aiToday, aiWhat, aiSame, aiWhat2, aiPick, aiSkip, aiGuide } from "./ai.js";
 import { stabPost, stabGet } from "./stab.js";
 
-const LISTS = new Set(["fav", "recent", "resume", "profile", "vault"]);
+const LISTS = new Set(["fav", "recent", "resume", "profile", "vault", "hide"]);
 const MAX_CHANGES = 500;
 const MAX_BODY = 512 * 1024;
 const PAGE = 1000;
