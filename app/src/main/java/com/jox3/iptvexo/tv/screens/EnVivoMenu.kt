@@ -102,7 +102,7 @@ private enum class Pane { None, Now, Cats, Favs, Sports, Search }
  *  Elegir canal → pantalla completa sin nada encima. Atrás desde el menú vuelve al canal.
  */
 @Composable
-fun EnVivoMenu(repo: TvRepo, nav: Nav) {
+fun EnVivoMenu(repo: TvRepo, nav: Nav, accounts: List<com.jox3.iptvexo.tv.data.Account> = emptyList()) {
     val live = LocalLive.current
     var pane by remember { mutableStateOf(Pane.None) }
     var cat by remember { mutableStateOf<Category?>(null) }
@@ -149,7 +149,7 @@ fun EnVivoMenu(repo: TvRepo, nav: Nav) {
             // ── Un solo panel a la izquierda (semitransparente: el canal se sigue viendo) ──
             val c = cat; val t = theme
             when (pane) {
-                Pane.Cats -> if (c == null) CatsPane(repo, paneReq) { cat = it } else ChannelsPane(repo, c, paneReq, ::watch)
+                Pane.Cats -> if (c == null) CatsPane(repo, accounts, paneReq) { cat = it } else ChannelsPane(repo, c, paneReq, ::watch)
                 Pane.Favs -> ChannelsPane(repo, Category(FAV, "Favoritos"), paneReq, ::watch)
                 Pane.Now -> NowPane(repo, t, paneReq, onTheme = { theme = it }) { ch, list -> watch(ch, list, t ?: "Qué dan ahora") }
                 Pane.Sports -> Box(Modifier.width(720.dp).fillMaxHeight().background(Glass)) { MatchesScreen(repo) }
@@ -182,11 +182,20 @@ private fun PaneTitle(t: String) = Text(t, style = Type.H1, color = Neon, maxLin
     modifier = Modifier.padding(start = 18.dp, end = 12.dp, top = 22.dp, bottom = 8.dp))
 
 @Composable
-private fun CatsPane(repo: TvRepo, req: FocusRequester, onPick: (Category) -> Unit) {
+private fun CatsPane(repo: TvRepo, accounts: List<com.jox3.iptvexo.tv.data.Account>, req: FocusRequester, onPick: (Category) -> Unit) {
     val sel: Category? = null
     val lib = repo.library
     val catV = lib.catVersion.intValue
-    val cats by produceState<List<Category>?>(null, catV) { value = runCatching { repo.shownCategories(Section.LIVE) }.getOrDefault(emptyList()) }
+    // Con varias listas: las categorías de todas, unidas por nombre y en orden alfabético
+    // (primero se muestran las de esta lista y enseguida se completan con las demás)
+    val lists = remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    val cats by produceState<List<Category>?>(null, catV, accounts.size) {
+        value = runCatching { repo.shownCategories(Section.LIVE) }.getOrDefault(emptyList())
+        if (accounts.size > 1) runCatching { com.jox3.iptvexo.tv.data.MergedCats.build(repo, accounts) }.getOrNull()?.let { m ->
+            lists.value = m.associate { "merged:" + it.key to it.lists }
+            value = m.map { it.asCategory() }
+        }
+    }
     Column(Modifier.width(PaneW).fillMaxHeight().background(Glass)) {
         PaneTitle("Categorías")
         val all = listOf(Category(FAV, "Favoritos"), Category(RECENT, "Recientes")) + cats.orEmpty()
@@ -199,7 +208,12 @@ private fun CatsPane(repo: TvRepo, req: FocusRequester, onPick: (Category) -> Un
                     container = if (on) Color(0x3300E5FF) else Color.Transparent, content = if (on) Neon else Jx.Text,
                     focusedContainer = Neon, focusedContent = Color(0xFF04121A), focusedScale = 1.02f) {
                     Box(Modifier.fillMaxSize().padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
-                        Text(com.jox3.iptvexo.tv.data.Names.categoryLabel(c.name), style = CatText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(com.jox3.iptvexo.tv.data.Names.categoryLabel(c.name), style = CatText, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false))
+                            // En cuántas de tus listas está esta categoría
+                            lists.value[c.id]?.takeIf { it > 1 }?.let { n -> Text("  ×$n", style = Type.Small, color = Jx.Muted) }
+                        }
                     }
                 }
             }
@@ -217,7 +231,8 @@ private fun ChannelsPane(repo: TvRepo, cat: Category, req: FocusRequester, onWat
             when (cat.id) {
                 FAV -> lib.favorites.filter { it.kind == "live" }.mapIndexed { i, s -> Channel(s.id, s.name, ChannelLogos.logoFor(s.image, s.name), s.categoryId, i + 1) }
                 RECENT -> lib.recentChannels.mapIndexed { i, s -> Channel(s.id, s.name, ChannelLogos.logoFor(s.image, s.name), s.categoryId, i + 1) }
-                else -> repo.channels(cat.id)
+                else -> com.jox3.iptvexo.tv.data.MergedCats.find(cat.id)?.let { com.jox3.iptvexo.tv.data.MergedCats.channels(repo, it) }
+                    ?: repo.channels(cat.id)
             }
         }.getOrDefault(emptyList())
     }
