@@ -149,12 +149,20 @@ class TvRepo(private val context: android.content.Context, val api: XtreamApi, v
             val seen = HashSet<String>()
             Matches.guidesNow().forEach { (k, label) -> byKey[k]?.let { c -> if (seen.add(k)) add(choice(c, label)) } }
             ExternalEpg.candidates(ch.name, limit = 30).forEach { c -> if (seen.add(c.key)) add(choice(c)) }
+            // Buscar en las guías de otros países (lo que no se cargó por memoria)
+            if (!ExternalEpg.searchedMore(ch.name))
+                add(GuideChoice(MORE_GUIDES, if (ExternalEpg.searchingMore) "Buscando en más guías…" else "🔎 Buscar en más guías (Argentina, México, EE. UU., España…)", false))
             add(GuideChoice("none", "Este canal no tiene guía", manual == "none"))
         }
     }
 
     /** Guarda la elección y vuelve a cargar la guía del canal. */
     fun chooseGuide(ch: Channel, key: String) {
+        if (key == MORE_GUIDES) {
+            ExternalEpg.searchMore(context, ch.name) { epgVersion.intValue++ }
+            epgVersion.intValue++
+            return
+        }
         ExternalEpg.setManual(context, ch.name, key)
         synchronized(epg) { epg.remove(ch.id) }
         android.os.Handler(android.os.Looper.getMainLooper()).post { epgVersion.intValue++ }
@@ -474,6 +482,7 @@ class TvRepo(private val context: android.content.Context, val api: XtreamApi, v
     }
 
     companion object {
+        const val MORE_GUIDES = "__more"
         /** Título sin año ni etiquetas ([4K], (2023)…): para reconocer copias de la misma película. */
         fun titleKey(name: String): String =
             normalize(name).replace(Regex("\\[[^\\]]*\\]"), " ").replace(Regex("[^a-z0-9]+"), " ")
