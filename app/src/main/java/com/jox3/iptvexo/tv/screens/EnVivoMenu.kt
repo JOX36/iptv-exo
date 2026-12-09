@@ -304,7 +304,11 @@ private fun ChannelsPane(repo: TvRepo, cat: Category, req: FocusRequester, onWat
 @Composable
 private fun ChannelLine(repo: TvRepo, ch: Channel, playing: Boolean, fav: Boolean, onClick: () -> Unit, onLong: () -> Unit,
                         title: String? = null, start: Long = 0, end: Long = 0, next: String = "") {
-    val epg by produceState(if (title != null) null else repo.cachedEpg(ch), ch.id) { if (title == null) value = runCatching { repo.epg(ch) }.getOrNull() }
+    val epg by produceState(if (title != null) null else repo.cachedEpg(ch), ch.id) {
+        if (title != null || !value.isNullOrEmpty()) return@produceState
+        delay(350)   // al pasar rápido por la lista no se piden guías de filas que ya se fueron
+        value = runCatching { repo.epg(ch) }.getOrNull()
+    }
     val nowMs = System.currentTimeMillis()
     val now = epg?.firstOrNull { nowMs in it.start until it.end }
     val label = title ?: now?.label
@@ -403,13 +407,20 @@ private fun SearchPane(repo: TvRepo, req: FocusRequester, onWatch: (Channel, Lis
     var q by remember { mutableStateOf(com.jox3.iptvexo.tv.data.SearchMemory.query) }
     LaunchedEffect(q) { com.jox3.iptvexo.tv.data.SearchMemory.query = q }
     val idx by produceState<TvRepo.Index?>(repo.peekIndex()) { if (value == null) value = runCatching { repo.searchIndex() }.getOrNull() }
-    val results by produceState<List<Channel>>(emptyList(), q, idx) {
+    // Los nombres se preparan una sola vez; cada letra solo compara (como el buscador de JOX3 TV)
+    val names by produceState<List<Pair<Channel, String>>?>(null, idx) {
         val ix = idx ?: return@produceState
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ix.channels.map { it to TvRepo.normalize(it.name) } }
+    }
+    val results by produceState<List<Channel>>(emptyList(), q, names) {
+        val nm = names ?: return@produceState
         val words = TvRepo.normalize(q.trim()).split(' ').filter { it.isNotBlank() }
         if (words.isEmpty() || q.trim().length < 2) { value = emptyList(); return@produceState }
-        delay(200)
+        delay(80)
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            ix.channels.filter { c -> val n = TvRepo.normalize(c.name); words.all { n.contains(it) } }.take(80)
+            // Primero los que empiezan con lo escrito, luego los que lo contienen
+            nm.filter { (_, n) -> words.all { n.contains(it) } }
+                .sortedBy { (_, n) -> if (n.startsWith(words.first())) 0 else 1 }.take(80).map { it.first }
         }
     }
     val voice = androidx.activity.compose.rememberLauncherForActivityResult(
