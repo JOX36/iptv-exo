@@ -9,6 +9,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
+      - name: Probar servidor JOX3
+        run: |
+          for cc in co ar; do curl -s -o /tmp/w_$cc -w "cc=$cc status=%{http_code} time=%{time_total}s size=%{size_download}\n" "https://jox3-sync.jox3tv.workers.dev/v1/tvco?cc=$cc"; head -c 300 /tmp/w_$cc; echo; done
       - name: Probar parseo
         run: |
           python3 -c "
