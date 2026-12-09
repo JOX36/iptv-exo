@@ -40,7 +40,7 @@ object MergedCats {
 
     suspend fun build(repo: TvRepo, accounts: List<Account>): List<Merged> {
         val sig = accounts.joinToString(",") { it.key } + "|" + repo.api.account.key
-        cache?.let { (s, t, l) -> if (s == sig && System.currentTimeMillis() - t < 10 * 60_000) return l }
+        cache?.let { (s, t, l) -> if (s == sig && System.currentTimeMillis() - t < 60 * 60_000) return l }
         val current = repo.api.account
         val parts: List<Pair<Account, Category>> = coroutineScope {
             accounts.map { acc ->

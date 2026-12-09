@@ -49,7 +49,7 @@ object LiveAutoStart {
         kotlinx.coroutines.coroutineScope {
             launch { runCatching { repo.shownCategories(Section.LIVE) } }
             launch { runCatching { repo.searchIndex(); com.jox3.iptvexo.tv.data.Today.serverChannels(repo) } }
-            launch { runCatching { com.jox3.iptvexo.tv.data.Matches.load() } }
+            launch { com.jox3.iptvexo.tv.data.Matches.warm() }
             launch {
                 for (f in repo.library.favorites.filter { it.kind == "live" }.take(30)) {
                     runCatching { repo.epg(Channel(f.id, f.name, f.image, f.categoryId, 0)) }

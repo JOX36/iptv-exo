@@ -277,6 +277,9 @@ object Matches {
         persist()
     }
 
+    /** Al abrir la app: marcadores y programación de TV listos antes de entrar a Partidos. */
+    suspend fun warm() { runCatching { load() }; runCatching { loadTv() } }
+
     /** Vuelve a pedir solo la liga de un partido (para el marcador de la Cabina). */
     suspend fun refresh(m: Match): Match? = withContext(Dispatchers.IO) {
         runCatching { fetch(m.league) }.getOrNull()?.firstOrNull { it.id == m.id }
@@ -284,8 +287,10 @@ object Matches {
 
     // ── Encontrar el canal ──
 
+    private val letterDigit = Regex("(?<=[a-z])(?=[0-9])")
     private fun fold(x: String) = Normalizer.normalize(x.lowercase(Locale.ROOT), Normalizer.Form.NFD)
-        .replace(Regex("\\p{M}+"), "").replace(Regex("[^a-z0-9+ ]"), " ").replace(Regex("\\s+"), " ").trim()
+        .replace(Regex("\\p{M}+"), "").replace(Regex("[^a-z0-9+ ]"), " ").replace(letterDigit, " ")   // "ESPN2" = "ESPN 2"
+        .replace(Regex("\\s+"), " ").trim()
 
     private val weak = setOf("fc", "cf", "cd", "sc", "ac", "club", "de", "del", "la", "el", "real", "atletico", "deportivo",
         "independiente", "united", "city", "sporting", "athletic", "sd", "ud", "afc", "the")
@@ -295,7 +300,7 @@ object Matches {
         val out = LinkedHashSet<String>()
         for (n in listOf(t.short, t.name)) {
             val f = fold(n)
-            if (f.length >= 4) out += f
+            if (f.length >= 4 || (f.length >= 2 && ' ' !in f)) out += f   // "PSV", "AZ" también valen
             f.split(' ').filter { it.length >= 4 && it !in weak }.forEach { out += it }
         }
         return out.toList()
@@ -447,8 +452,15 @@ object Matches {
             }
         }
         val idx = repo.peekIndex() ?: runCatching { repo.searchIndex() }.getOrNull() ?: return Found.NONE
-        // Sin "deep" (al cambiar de canal en la Cabina) no se carga la guía de 200 canales: gasta memoria
-        val table = if (deep) runCatching { sportsGuide(repo, idx) }.getOrDefault(emptyList()) else emptyList()
+        // Primero la programación de TV (rápido). La guía de 200 canales solo se espera si la
+        // programación no trae el partido; si ya estaba lista, se usa para ordenar las opciones.
+        runCatching { loadTv() }
+        val listed = COUNTRIES.any { tvFor(m, it).isNotEmpty() }
+        val table = when {
+            listed -> synchronized(tables) { tables[acc] }?.rows.orEmpty()
+            deep -> kotlinx.coroutines.withTimeoutOrNull(12_000) { runCatching { sportsGuide(repo, idx) }.getOrDefault(emptyList()) }.orEmpty()
+            else -> emptyList()
+        }
         val h = teamTerms(m.home).map(::word); val a = teamTerms(m.away).map(::word)
         fun names(p: EpgItem): Boolean { val t = fold(p.title + " " + p.episode); return h.any { it.containsMatchIn(t) } && a.any { it.containsMatchIn(t) } }
         fun other(p: EpgItem): Boolean { val t = fold(p.title); return vsRe.containsMatchIn(t) && !names(p) }
@@ -456,7 +468,6 @@ object Matches {
         // Se juntan TODAS las opciones (si una se equivoca, ▲▼ pasa a la siguiente):
         //  1) lo que dice la programación de Colombia; 2) lo que confirma la guía de tus canales;
         //  3) lo que dice la programación de otros países (Argentina, México, Chile…), primero los canales marcados con ese país.
-        runCatching { loadTv() }
         val tvNames = tvFor(m)
         val folded = withContext(Dispatchers.Default) { idx.channels.map { it to fold(it.name).replace(" +", "+") } }
         suspend fun find(tvn: List<String>, cc: String, max: Int): List<Channel> = withContext(Dispatchers.Default) {
@@ -511,6 +522,8 @@ object Matches {
         }
         val f = Found(out.values.take(8), false, tvNames)
         if (!deep) return f   // resultado a medias: no se guarda (la pantalla de Partidos hará la búsqueda completa)
+        // Sin canales: se vuelve a intentar pronto (quizás la programación aún no había llegado)
+        if (f.channels.isEmpty()) { if (tvList.isNotEmpty()) synchronized(found) { found[key] = (System.currentTimeMillis() - 8 * 60_000) to f }; return f }
         synchronized(found) { found[key] = System.currentTimeMillis() to f }; persist()
         return f
     }
