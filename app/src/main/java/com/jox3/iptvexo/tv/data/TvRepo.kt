@@ -149,6 +149,8 @@ class TvRepo(private val context: android.content.Context, val api: XtreamApi, v
             val seen = HashSet<String>()
             Matches.guidesNow().forEach { (k, label) -> byKey[k]?.let { c -> if (seen.add(k)) add(choice(c, label)) } }
             ExternalEpg.candidates(ch.name, limit = 30).forEach { c -> if (seen.add(c.key)) add(choice(c)) }
+            // Que la IA mire el canal ahora mismo y elija la guía
+            add(GuideChoice(AI_GUIDE, "🤖 Pedir a la IA que busque la guía de lo que se ve", false))
             // Buscar en las guías de otros países (lo que no se cargó por memoria)
             if (!ExternalEpg.searchedMore(ch.name))
                 add(GuideChoice(MORE_GUIDES, if (ExternalEpg.searchingMore) "Buscando en más guías…" else "🔎 Buscar en más guías (Argentina, México, EE. UU., España…)", false))
@@ -158,6 +160,16 @@ class TvRepo(private val context: android.content.Context, val api: XtreamApi, v
 
     /** Guarda la elección y vuelve a cargar la guía del canal. */
     fun chooseGuide(ch: Channel, key: String) {
+        if (key == AI_GUIDE) {
+            val app = context
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                android.widget.Toast.makeText(app, "La IA está mirando el canal…", android.widget.Toast.LENGTH_SHORT).show()
+                val msg = com.jox3.iptvexo.tv.player.AutoGuide.check(app, this@TvRepo, ch, force = true)
+                android.widget.Toast.makeText(app, msg, android.widget.Toast.LENGTH_LONG).show()
+                epg.remove(ch.id); epgVersion.intValue++
+            }
+            return
+        }
         if (key == MORE_GUIDES) {
             ExternalEpg.searchMore(context, ch.name) { epgVersion.intValue++ }
             epgVersion.intValue++
@@ -209,7 +221,14 @@ class TvRepo(private val context: android.content.Context, val api: XtreamApi, v
             }
         }
         // 4. Juntas: base + datos que falten + huecos rellenados
-        val list = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { EpgMerge.merge(server, internet) }
+        val merged = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { EpgMerge.merge(server, internet) }
+        // 5. Partidos de la programación de TV: se ponen encima de lo que diga la guía a esa hora,
+        //    salvo que la guía ya nombre el partido (la guía de muchos canales deportivos está mal o vacía)
+        val games = runCatching { Matches.programsFor(ch.name) }.getOrDefault(emptyList())
+        val list = if (games.isEmpty()) merged else {
+            val keep = merged.filter { p -> games.none { g -> p.start < g.end && p.end > g.start } }
+            (keep + games).sortedBy { it.start }
+        }
         synchronized(epg) {
             epg[ch.id] = System.currentTimeMillis() to list
             // Tope: la guía de los 300 canales más recientes (antes crecía sin límite)
@@ -483,6 +502,7 @@ class TvRepo(private val context: android.content.Context, val api: XtreamApi, v
 
     companion object {
         const val MORE_GUIDES = "__more"
+        const val AI_GUIDE = "__ai"
         /** Título sin año ni etiquetas ([4K], (2023)…): para reconocer copias de la misma película. */
         fun titleKey(name: String): String =
             normalize(name).replace(Regex("\\[[^\\]]*\\]"), " ").replace(Regex("[^a-z0-9]+"), " ")

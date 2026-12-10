@@ -36,25 +36,32 @@ object AutoGuide {
     private fun day() = java.util.Calendar.getInstance().let { it.get(java.util.Calendar.YEAR) * 1000 + it.get(java.util.Calendar.DAY_OF_YEAR) }
 
     /** Devuelve el aviso para mostrar ("Guía ajustada: …") o null si no cambió nada. */
-    suspend fun check(ctx: Context, repo: TvRepo, ch: Channel): String? {
-        if (!enabled(ctx)) return null
-        if (ExternalEpg.manualFor(ctx, ch.name).isNotEmpty()) return null   // ya la elegiste tú
+    /**
+     * Revisa la guía del canal. [force] = la pidió el usuario ("Pedir a la IA"): no mira límites
+     * ni si ya hay guía elegida, y SIEMPRE devuelve un mensaje explicando qué pasó.
+     */
+    suspend fun check(ctx: Context, repo: TvRepo, ch: Channel, force: Boolean = false): String? {
+        fun quiet(msg: String): String? = if (force) msg else null
+        if (!force && !enabled(ctx)) return null
+        if (!force && ExternalEpg.manualFor(ctx, ch.name).isNotEmpty()) return null   // ya la elegiste tú
         val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val k = "c_" + ch.name.lowercase().take(60)
-        if (System.currentTimeMillis() - p.getLong(k, 0) < 6 * 3600_000L) return null
+        if (!force && System.currentTimeMillis() - p.getLong(k, 0) < 6 * 3600_000L) return null
         p.edit().putLong(k, System.currentTimeMillis()).apply()
 
         val nowMs = System.currentTimeMillis()
         val cur = runCatching { repo.epg(ch) }.getOrDefault(emptyList()).firstOrNull { nowMs in it.start until it.end }
         var choices = runCatching { repo.guideChoices(ch) }.getOrDefault(emptyList())
-            .filter { it.key.isNotEmpty() && it.key != "none" && it.key != TvRepo.MORE_GUIDES }
-        // Sin guías parecidas (ESPN en un TV box de 2 GB…): se busca en las guías de otros países
-        if (choices.size < 2 && !ExternalEpg.searchedMore(ch.name)) {
-            kotlinx.coroutines.suspendCancellableCoroutine<Int> { cont -> ExternalEpg.searchMore(ctx, ch.name) { n -> if (cont.isActive) cont.resumeWith(Result.success(n)) } }
+            .filter { it.key.isNotEmpty() && it.key != "none" && it.key != TvRepo.MORE_GUIDES && it.key != TvRepo.AI_GUIDE }
+        // Pocas guías parecidas (ESPN en un TV box de 2 GB…): se busca también en las de otros países
+        if ((choices.size < 2 || force) && !ExternalEpg.searchedMore(ch.name)) {
+            kotlinx.coroutines.withTimeoutOrNull(150_000) {
+                kotlinx.coroutines.suspendCancellableCoroutine<Int> { cont -> ExternalEpg.searchMore(ctx, ch.name) { n -> if (cont.isActive) cont.resumeWith(Result.success(n)) } }
+            }
             choices = runCatching { repo.guideChoices(ch) }.getOrDefault(emptyList())
-                .filter { it.key.isNotEmpty() && it.key != "none" && it.key != TvRepo.MORE_GUIDES }
+                .filter { it.key.isNotEmpty() && it.key != "none" && it.key != TvRepo.MORE_GUIDES && it.key != TvRepo.AI_GUIDE }
         }
-        if (choices.isEmpty()) return null
+        if (choices.isEmpty()) return quiet("No encontré guías con un nombre parecido a \"${ch.name}\" en ningún país.")
 
         // 1) Sin IA: el partido que pasa este canal
         Matches.onChannel(repo, ch)?.let { m ->
@@ -69,13 +76,13 @@ object AutoGuide {
             }
         }
 
-        // 2) Con IA (con tope diario)
+        // 2) Con IA (con tope diario, salvo que la pidas tú)
         val d = day()
         val n = if (p.getInt("day", -1) == d) p.getInt("n", 0) else 0
-        if (n >= MAX_DAY) return null
+        if (!force && n >= MAX_DAY) return null
         val cands = choices.filter { it.now.isNotBlank() }.take(20)
-        if (cands.isEmpty()) return null
-        val bmp = FrameWatch.grab(512, 288) ?: return null
+        if (cands.isEmpty()) return quiet("Hay ${choices.size} guías parecidas, pero ninguna tiene programa para esta hora.")
+        val bmp = FrameWatch.grab(512, 288) ?: return quiet("No pude tomar una foto del canal (¿está cargando?). Prueba en unos segundos.")
         val b64 = withContext(Dispatchers.Default) {
             val out = ByteArrayOutputStream()
             bmp.compress(Bitmap.CompressFormat.JPEG, 65, out)
@@ -91,12 +98,15 @@ object AutoGuide {
                     .post(body.toRequestBody("application/json".toMediaType())).build()
                 com.jox3.iptvexo.NetClient.api().newCall(req).execute().use { r -> JSONObject(r.body?.string().orEmpty().ifBlank { "{}" }) }
             }.getOrNull()
-        } ?: return null
+        } ?: return quiet("No pude hablar con la IA (sin internet o el servidor no respondió).")
+        if (!o.optBoolean("ok")) return quiet("La IA no está disponible ahora. Prueba más tarde.")
+        val seen = o.optString("seen").takeIf { it.isNotBlank() }?.let { "La IA ve: $it. " }.orEmpty()
         val pick = o.optInt("pick", -1)
-        if (!o.optBoolean("ok") || !o.optBoolean("sure") || pick !in cands.indices) return null
+        if (pick !in cands.indices) return quiet(seen + "Ninguna de las ${cands.size} guías parecidas coincide con lo que se ve.")
         val c = cands[pick]
-        if (c.now.equals(cur?.title, ignoreCase = true)) return null   // ya mostraba eso
+        if (!o.optBoolean("sure") && !force) return null
+        if (c.now.equals(cur?.title, ignoreCase = true)) return quiet(seen + "La guía actual ya es la correcta.")
         repo.chooseGuide(ch, c.key)
-        return "Guía ajustada con IA: ${c.name}"
+        return seen + "Guía ajustada con IA: ${c.name}"
     }
 }
