@@ -338,7 +338,11 @@ object Matches {
      * Canales encontrados para un partido. [sure] = la guía de programación dice que lo pasan;
      * si no, son solo "posibles" (canales que suelen pasar esa liga).
      */
-    class Found(val channels: List<Channel>, val sure: Boolean, val tvNames: List<String> = emptyList()) {
+    class Found(val channels: List<Channel>, val sure: Boolean, val tvNames: List<String> = emptyList(),
+                /** De dónde salió cada opción (id del canal → "La guía confirma", "Programación de Argentina"…). */
+                val why: Map<String, String> = emptyMap(),
+                /** Ids de las opciones que la guía de tus canales confirma (lo nombra a esa hora). */
+                val confirmed: Set<String> = emptySet()) {
         companion object { val NONE = Found(emptyList(), false) }
     }
 
@@ -368,6 +372,8 @@ object Matches {
     @Volatile private var tvAt = 0L
 
     /** Países cuya programación se consulta: Colombia primero y luego los vecinos (otras opciones del mismo partido). */
+    private val countryNames = mapOf("co" to "Colombia", "ar" to "Argentina", "mx" to "México", "cl" to "Chile",
+        "pe" to "Perú", "ec" to "Ecuador", "us" to "Estados Unidos", "es" to "España")
     private val COUNTRIES = listOf("co", "ar", "mx", "cl", "pe", "ec", "us", "es")
 
     /** Cómo suelen marcar ese país los nombres de canales de las listas ("AR | DSPORTS", "ESPN ARGENTINA"…). */
@@ -512,17 +518,19 @@ object Matches {
             }.filter { c -> guideOf0[c.id]?.let { around(m, it) }.orEmpty().none(::other) || cc == "co" }.take(max)
         }
         val all = LinkedHashMap<String, Channel>()
+        val why = HashMap<String, String>()
         val coHits = if (tvNames.isNotEmpty()) find(tvNames, "co", 8) else emptyList()
-        coHits.forEach { all.putIfAbsent(it.id, it) }
+        coHits.forEach { if (all.putIfAbsent(it.id, it) == null) why[it.id] = "Programación de Colombia" }
         val guideSure = withContext(Dispatchers.Default) { table.filter { (_, l) -> around(m, l).any(::names) }.map { it.first }.take(8) }
-        guideSure.forEach { all.putIfAbsent(it.id, it) }
+        guideSure.forEach { if (all.putIfAbsent(it.id, it) == null) why[it.id] = "La guía lo confirma" }
         for (cc in COUNTRIES.drop(1)) {
             if (all.size >= 16) break
             val ns = tvFor(m, cc)
-            if (ns.isNotEmpty()) find(ns, cc, 4).forEach { all.putIfAbsent(it.id, it) }
+            if (ns.isNotEmpty()) find(ns, cc, 4).forEach { if (all.putIfAbsent(it.id, it) == null) why[it.id] = "Programación de " + (countryNames[cc] ?: cc.uppercase()) }
         }
         if (all.isNotEmpty()) {
-            val f = Found(all.values.take(16), true, tvNames)   // todas salen de una programación o de la guía
+            val conf = guideSure.map { it.id }.toSet() + all.values.filter { c -> guideOf0[c.id]?.let { around(m, it) }.orEmpty().any(::names) }.map { it.id }
+            val f = Found(all.values.take(16), true, tvNames, why, conf)   // todas salen de una programación o de la guía
             if (deep || f.channels.isNotEmpty()) { synchronized(found) { found[key] = System.currentTimeMillis() to f }; persist() }
             return f
         }
@@ -546,7 +554,7 @@ object Matches {
                 }
             }
         }
-        val f = Found(out.values.take(8), false, tvNames)
+        val f = Found(out.values.take(8), false, tvNames, out.keys.associateWith { "Suele pasar esta liga" })
         if (!deep) return f   // resultado a medias: no se guarda (la pantalla de Partidos hará la búsqueda completa)
         // Sin canales: se vuelve a intentar pronto (quizás la programación aún no había llegado)
         if (f.channels.isEmpty()) { if (tvList.isNotEmpty()) synchronized(found) { found[key] = (System.currentTimeMillis() - 8 * 60_000) to f }; return f }

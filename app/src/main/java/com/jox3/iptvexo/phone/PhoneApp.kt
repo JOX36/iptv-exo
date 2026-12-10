@@ -269,13 +269,13 @@ private fun PhoneShell(
     fun openSeries(id: String, name: String, poster: String) { pages.add(Page.SeriesDetail(id, name, poster)) }
     // Pestaña a la que vuelve Atrás desde En vivo (el buscador, si el canal se eligió ahí)
     var backTab by remember { mutableStateOf<Tab?>(null) }
-    fun playChannel(list: List<com.jox3.iptvexo.tv.data.Channel>, i: Int) {
+    fun playChannel(list: List<com.jox3.iptvexo.tv.data.Channel>, i: Int, label: String = "", from: Tab? = null) {
         val c = list.getOrNull(i) ?: return
-        repo.library.addRecentChannel(SavedItem("live", c.id, c.name, c.logo, categoryId = c.categoryId))
-        backTab = if (com.jox3.iptvexo.tv.data.SearchMemory.fromSearch) Tab.Search else null
+        if (!c.id.startsWith("ext:")) repo.library.addRecentChannel(SavedItem("live", c.id, c.name, c.logo, categoryId = c.categoryId))
+        backTab = from ?: if (com.jox3.iptvexo.tv.data.SearchMemory.fromSearch) Tab.Search else null
         com.jox3.iptvexo.tv.data.SearchMemory.fromSearch = false
         vod.close(); pages.clear(); tab = Tab.Live
-        live.play(c, list, "")
+        live.play(c, list, label)
     }
     // JOX3 En Vivo: al abrir, ya está pasando un canal
     if (com.jox3.iptvexo.AppMode.live) LaunchedEffect(Unit) {
@@ -435,7 +435,7 @@ private fun PhoneShell(
                             onServers = { pages.add(Page.Servers) }, onImported = onSwitch) { pages.removeAt(pages.lastIndex) }
                     }
                     tab == Tab.Matches -> Box(Modifier.statusBarsPadding()) {
-                        PhoneMatches(repo, live, onFullscreen = { act.enterLandscape() })
+                        PhoneMatches(repo) { chans, i, label -> playChannel(chans, i, label, from = Tab.Matches) }
                     }
                     tab == Tab.Settings -> Box(Modifier.statusBarsPadding()) {
                         PhoneSettings(repo, act, account, onAddAccount = onAdd, onLogout = onLogout,
