@@ -194,10 +194,10 @@ fun TvApp(host: TvHost) {
             PlayerLauncher.current = host.player
             CompositionLocalProvider(LocalProfile provides ProfileCtx(profiles.byId(prof.id) ?: prof) { previous = prof; profile = null }) {
                 com.jox3.iptvexo.tv.screens.VaultUnlockGate(profiles, tv = true, profileId = prof.id,
-                    onSwitch = { a -> accounts.use(a); account = a }) {
+                    onSwitch = { a -> val isNew = accounts.all().none { it.key == a.key }; accounts.use(a); if (isNew) com.jox3.iptvexo.tv.data.ServerAccess.claimNew(context, accounts, a); account = a }) {
                     MainShell(repo, host, acc, accounts, onLogout = { accounts.logout(); account = null },
                         onDelete = { accounts.delete(acc); account = null },
-                        onSwitch = { a -> accounts.use(a); account = a })
+                        onSwitch = { a -> val isNew = accounts.all().none { it.key == a.key }; accounts.use(a); if (isNew) com.jox3.iptvexo.tv.data.ServerAccess.claimNew(context, accounts, a); account = a })
                 }
             }
         }
@@ -451,7 +451,7 @@ private fun MainShell(
                             Route.Movies -> MoviesScreen(repo, nav)
                             Route.Series -> SeriesScreen(repo, nav)
                             Route.Favorites -> FavoritesScreen(repo, nav, host)
-                            Route.Settings -> SettingsScreen(repo, host, account, onLogout, onDelete)
+                            Route.Settings -> SettingsScreen(repo, host, account, onLogout, onDelete, onImported = onSwitch)
                             else -> Unit
                         }
                     }
