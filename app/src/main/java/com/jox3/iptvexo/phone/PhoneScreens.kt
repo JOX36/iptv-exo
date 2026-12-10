@@ -804,7 +804,19 @@ fun PhoneSearch(
 
 @Composable
 fun PhoneSettings(repo: TvRepo, act: PhoneActivity, account: Account, onAddAccount: () -> Unit, onLogout: () -> Unit,
-                  onServers: () -> Unit = {}, onBack: () -> Unit) {
+                  onServers: () -> Unit = {}, onImported: (Account) -> Unit = {}, onBack: () -> Unit) {
+    // Subir súper lista (.m3u): se guarda como una lista más y se abre
+    val pctx = androidx.compose.ui.platform.LocalContext.current
+    val pscope = androidx.compose.runtime.rememberCoroutineScope()
+    var importMsg by remember { mutableStateOf("") }
+    val pickM3u = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) { importMsg = "Leyendo la lista…"; pscope.launch {
+            val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.jox3.iptvexo.tv.data.M3uLists.importUri(pctx, uri) }
+            r.onSuccess { importMsg = "Lista agregada: ${it.label}"; onImported(it) }
+                .onFailure { importMsg = it.message ?: "No se pudo leer el archivo" }
+        } }
+    }
     var recordings by remember { mutableStateOf(false) }
     if (recordings) { Box(Modifier.statusBarsPadding()) { com.jox3.iptvexo.tv.screens.RecordingsScreen(tv = false) { recordings = false } }; return }
     var downloads by remember { mutableStateOf(false) }
@@ -820,6 +832,16 @@ fun PhoneSettings(repo: TvRepo, act: PhoneActivity, account: Account, onAddAccou
             Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 RoundIcon(R.drawable.ic_back, "Volver", onClick = onBack)
                 Text("Ajustes y cuenta", style = PType.H1, color = Jx.Text)
+            }
+        }
+        item {
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                Text("📂 Subir súper lista (.m3u)", style = PType.Label, color = Jx.Accent,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Jx.Surface)
+                        .clickable { runCatching { pickM3u.launch(arrayOf("*/*")) }.onFailure { importMsg = "Este equipo no tiene para elegir archivos" } }
+                        .padding(vertical = 14.dp))
+                if (importMsg.isNotBlank()) Text(importMsg, style = PType.Small, color = Jx.Gold, modifier = Modifier.padding(top = 6.dp))
             }
         }
         item {

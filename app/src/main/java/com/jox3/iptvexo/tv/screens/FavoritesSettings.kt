@@ -1,5 +1,6 @@
 package com.jox3.iptvexo.tv.screens
 
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -103,7 +104,20 @@ fun FavoritesScreen(repo: TvRepo, nav: Nav, host: TvHost) {
 
 /** Cuenta, actualizaciones y opciones de la app. */
 @Composable
-fun SettingsScreen(repo: TvRepo, host: TvHost, account: Account, onLogout: () -> Unit, onDelete: () -> Unit) {
+fun SettingsScreen(repo: TvRepo, host: TvHost, account: Account, onLogout: () -> Unit, onDelete: () -> Unit,
+                   onImported: (Account) -> Unit = {}) {
+    // Subir súper lista (.m3u): se guarda como una lista más y se abre
+    val tctx0 = androidx.compose.ui.platform.LocalContext.current
+    val scope0 = androidx.compose.runtime.rememberCoroutineScope()
+    var importMsg by remember { mutableStateOf("") }
+    val pickM3u = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) { importMsg = "Leyendo la lista…"; scope0.launch {
+            val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.jox3.iptvexo.tv.data.M3uLists.importUri(tctx0, uri) }
+            r.onSuccess { importMsg = "Lista agregada: ${it.label}"; onImported(it) }
+                .onFailure { importMsg = it.message ?: "No se pudo leer el archivo" }
+        } }
+    }
     var confirmDelete by remember { mutableStateOf(false) }
     var recordings by remember { mutableStateOf(false) }
     if (recordings) { RecordingsScreen(tv = true) { recordings = false }; return }
@@ -118,6 +132,12 @@ fun SettingsScreen(repo: TvRepo, host: TvHost, account: Account, onLogout: () ->
     Row(Modifier.fillMaxSize().padding(horizontal = Safe.H, vertical = Safe.V), horizontalArrangement = Arrangement.spacedBy(48.dp)) {
         Column(Modifier.width(380.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("Ajustes y cuenta", style = Type.H1, color = Jx.Text)
+            ActionButton("📂 Subir súper lista (.m3u)", {
+                runCatching { pickM3u.launch(arrayOf("*/*")) }.onFailure {
+                    importMsg = "Este TV no tiene para elegir archivos. Envíala desde el celular: en Mis servidores → Agregar, escanea el QR y usa \"Enviar archivo al TV\"."
+                }
+            }, Modifier.fillMaxWidth())
+            if (importMsg.isNotBlank()) Text(importMsg, style = Type.Small, color = Jx.Gold)
             Card {
                 Line("Servidor", account.label)
                 Line("Usuario", account.user)

@@ -150,9 +150,9 @@ fun PhoneApp(act: PhoneActivity) {
                     previous = prof; profile = null
                 }) {
                 com.jox3.iptvexo.tv.screens.VaultUnlockGate(profiles, tv = false, profileId = prof.id,
-                    onSwitch = { a -> accounts.use(a); account = a }) {
+                    onSwitch = { a -> val isNew = accounts.all().none { it.key == a.key }; accounts.use(a); if (isNew) com.jox3.iptvexo.tv.data.ServerAccess.claimNew(context, accounts, a); account = a }) {
                     PhoneShell(act, repo, accounts, acc,
-                        onSwitch = { a -> accounts.use(a); account = a },
+                        onSwitch = { a -> val isNew = accounts.all().none { it.key == a.key }; accounts.use(a); if (isNew) com.jox3.iptvexo.tv.data.ServerAccess.claimNew(context, accounts, a); account = a },
                         onAdd = { adding = true },
                         onLogout = { accounts.delete(acc); account = accounts.shown().firstOrNull()?.also { accounts.use(it) } })
                 }
@@ -432,14 +432,14 @@ private fun PhoneShell(
                     }
                     page is Page.Settings -> Box(Modifier.statusBarsPadding()) {
                         PhoneSettings(repo, act, account, onAddAccount = onAdd, onLogout = onLogout,
-                            onServers = { pages.add(Page.Servers) }) { pages.removeAt(pages.lastIndex) }
+                            onServers = { pages.add(Page.Servers) }, onImported = onSwitch) { pages.removeAt(pages.lastIndex) }
                     }
                     tab == Tab.Matches -> Box(Modifier.statusBarsPadding()) {
                         PhoneMatches(repo, live, onFullscreen = { act.enterLandscape() })
                     }
                     tab == Tab.Settings -> Box(Modifier.statusBarsPadding()) {
                         PhoneSettings(repo, act, account, onAddAccount = onAdd, onLogout = onLogout,
-                            onServers = { pages.add(Page.Servers) }) { tab = Tab.Live }
+                            onServers = { pages.add(Page.Servers) }, onImported = onSwitch) { tab = Tab.Live }
                     }
                     tab == Tab.Live -> Box(Modifier.statusBarsPadding()) {
                         PhoneLiveScreen(repo, live, onFullscreen = { act.enterLandscape() })
