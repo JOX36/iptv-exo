@@ -277,6 +277,32 @@ object Matches {
         persist()
     }
 
+    /**
+     * Guía hecha con la programación de TV: si la programación dice que "ESPN 2" pasa
+     * Liverpool vs Porto a las 3:00, el canal ESPN 2 de tu lista muestra ese partido aunque su
+     * guía no lo traiga (o no tenga guía). Primero Colombia, luego los demás países.
+     */
+    fun programsFor(channelName: String): List<EpgItem> {
+        val list = tvList
+        if (list.isEmpty()) return emptyList()
+        val f = fold(channelName).replace(" +", "+")
+        val now = System.currentTimeMillis() / 1000
+        val out = ArrayList<EpgItem>()
+        for (cc in COUNTRIES) {
+            for (tv in list) {
+                if (tv.cc != cc || tv.t < now - 3 * 3600 || tv.t > now + 18 * 3600) continue
+                if (out.any { kotlin.math.abs(it.start / 1000 - tv.t) < 30 * 60 }) continue
+                val hit = tv.channels.any { n -> aliases(n).any { a -> channelWord(a).containsMatchIn(f) } }
+                if (!hit) continue
+                val title = tv.home.split(' ').joinToString(" ") { it.replaceFirstChar(Char::uppercase) } + " vs " +
+                    tv.away.split(' ').joinToString(" ") { it.replaceFirstChar(Char::uppercase) }
+                out += EpgItem("⚽ $title", "Partido en vivo (programación de TV)", tv.t * 1000, (tv.t + 2 * 3600) * 1000, category = "Fútbol")
+            }
+            if (out.isNotEmpty()) break   // con lo de un país basta (el de Colombia manda)
+        }
+        return out.sortedBy { it.start }
+    }
+
     /** Al abrir la app: marcadores y programación de TV listos antes de entrar a Partidos. */
     suspend fun warm() { runCatching { load() }; runCatching { loadTv() } }
 

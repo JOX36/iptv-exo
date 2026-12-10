@@ -224,6 +224,13 @@ fun LiveVideo(live: LivePlayback, fullscreen: Boolean, onFullscreen: () -> Unit,
 fun PhoneLiveScreen(repo: TvRepo, live: LivePlayback, onFullscreen: () -> Unit) {
     val lib = repo.library
     val ctx = LocalContext.current
+    // Guía automática (como en el TV): a los 40 s de ver un canal revisa si su guía corresponde
+    LaunchedEffect(live.current?.id) {
+        val ch = live.current ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(40_000)
+        if (live.current?.id != ch.id || live.status != null) return@LaunchedEffect
+        com.jox3.iptvexo.tv.player.AutoGuide.check(ctx, repo, ch)?.let { android.widget.Toast.makeText(ctx, it, android.widget.Toast.LENGTH_LONG).show() }
+    }
     val prefs = remember { ctx.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE) }
     var tab by remember { mutableIntStateOf(0) }
     var catSheet by remember { mutableStateOf(false) }
