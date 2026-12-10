@@ -67,6 +67,7 @@ private enum class Tab(val label: String, @DrawableRes val icon: Int) {
     Movies("Películas", R.drawable.tv_ic_movie),
     Series("Series", R.drawable.tv_ic_series),
     Search("Buscar", R.drawable.tv_ic_search),
+    Settings("Ajustes", R.drawable.tv_ic_settings),   // fija abajo solo en JOX3 En Vivo
 }
 
 /** Cada app muestra solo sus pestañas; JOX3 En Vivo arranca en los canales. */
@@ -76,6 +77,7 @@ private fun Tab.allowed() = when (this) {
     Tab.Movies, Tab.Series -> !com.jox3.iptvexo.AppMode.live
     Tab.Search -> true
     Tab.Matches -> com.jox3.iptvexo.AppMode.live
+    Tab.Settings -> com.jox3.iptvexo.AppMode.live
 }
 private val homeTab: Tab get() = if (com.jox3.iptvexo.AppMode.live) Tab.Live else Tab.Home
 
@@ -432,6 +434,13 @@ private fun PhoneShell(
                         PhoneSettings(repo, act, account, onAddAccount = onAdd, onLogout = onLogout,
                             onServers = { pages.add(Page.Servers) }) { pages.removeAt(pages.lastIndex) }
                     }
+                    tab == Tab.Matches -> Box(Modifier.statusBarsPadding()) {
+                        PhoneMatches(repo, live, onFullscreen = { act.enterLandscape() })
+                    }
+                    tab == Tab.Settings -> Box(Modifier.statusBarsPadding()) {
+                        PhoneSettings(repo, act, account, onAddAccount = onAdd, onLogout = onLogout,
+                            onServers = { pages.add(Page.Servers) }) { tab = Tab.Live }
+                    }
                     tab == Tab.Live -> Box(Modifier.statusBarsPadding()) {
                         PhoneLiveScreen(repo, live, onFullscreen = { act.enterLandscape() })
                     }
@@ -446,7 +455,7 @@ private fun PhoneShell(
                                 Tab.Search -> PhoneSearch(repo, ::openMovie, ::openSeries, ::playChannel,
                                     account = account, accounts = accounts.shown(), onSwitch = onSwitch)
                                 Tab.Live -> Unit
-                                Tab.Matches -> PhoneMatches(repo, ::playChannel)
+                                Tab.Matches, Tab.Settings -> Unit
                             }
                         }
                     }

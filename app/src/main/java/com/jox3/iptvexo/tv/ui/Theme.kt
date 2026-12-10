@@ -45,7 +45,12 @@ object Jx {
     fun tone(key: String) = tones[(key.hashCode() and 0x7fffffff) % tones.size]
 }
 
-val Display = FontFamily(
+/** Letra de títulos y categorías. JOX3 En Vivo usa Saira Condensed (más legible a distancia y más
+ *  compacta: caben más nombres por fila); JOX3 TV y Cine siguen con Rajdhani. */
+val Display = if (com.jox3.iptvexo.AppMode.live) FontFamily(
+    Font(R.font.saira_condensed_semibold, FontWeight.SemiBold),
+    Font(R.font.saira_condensed_bold, FontWeight.Bold),
+) else FontFamily(
     Font(R.font.rajdhani_semibold, FontWeight.SemiBold),
     Font(R.font.rajdhani_bold, FontWeight.Bold),
 )
