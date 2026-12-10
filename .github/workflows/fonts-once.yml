@@ -1,0 +1,24 @@
+name: Letras (una vez)
+on:
+  push:
+    branches: [celular-partidos-letras]
+permissions:
+  contents: write
+jobs:
+  fonts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bajar Saira Condensed
+        run: |
+          cd app/src/main/res/font
+          for w in SemiBold Bold; do
+            lw=$(echo $w | tr 'A-Z' 'a-z')
+            [ -s saira_condensed_$lw.ttf ] || curl -sSfL -o saira_condensed_$lw.ttf "https://github.com/google/fonts/raw/main/ofl/sairacondensed/SairaCondensed-$w.ttf"
+            file saira_condensed_$lw.ttf
+          done
+      - name: Guardar
+        run: |
+          git config user.name "JOX36"; git config user.email "JOX36@users.noreply.github.com"
+          git add app/src/main/res/font
+          git diff --cached --quiet || (git commit -m "Letra Saira Condensed (licencia OFL, Google Fonts)" && git push)
