@@ -60,7 +60,7 @@ private val Card = Color(0xFF0E1A26)
  *  y cuál es la recomendada); al elegir una se ve en el reproductor de En vivo.
  */
 @Composable
-fun PhoneMatches(repo: TvRepo, onPlay: (List<Channel>, Int, String) -> Unit) {
+fun PhoneMatches(repo: TvRepo, onSearch: (String) -> Unit, onPlay: (List<Channel>, Int, String) -> Unit) {
     val list by Matches.today
     val status by Matches.status
     var note by remember { mutableStateOf("") }
@@ -73,7 +73,7 @@ fun PhoneMatches(repo: TvRepo, onPlay: (List<Channel>, Int, String) -> Unit) {
     }
 
     open?.let { m ->
-        MatchOptionsSheet(repo, m, onDismiss = { open = null }) { chans, i ->
+        MatchOptionsSheet(repo, m, onDismiss = { open = null }, onSearch = { open = null; onSearch(it) }) { chans, i ->
             open = null
             onPlay(chans, i, "⚽ ${m.home.short} vs ${m.away.short}")
         }
@@ -137,9 +137,9 @@ private fun whyRank(w: String) = when {
 }
 
 /** Hoja con todas las opciones de canal de un partido; la mejor sale marcada como Recomendada. */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun MatchOptionsSheet(repo: TvRepo, m: Matches.Match, onDismiss: () -> Unit, onPick: (List<Channel>, Int) -> Unit) {
+private fun MatchOptionsSheet(repo: TvRepo, m: Matches.Match, onDismiss: () -> Unit, onSearch: (String) -> Unit, onPick: (List<Channel>, Int) -> Unit) {
     val ctx = LocalContext.current
     val f = found(repo, m)
     val me = repo.api.account
@@ -173,6 +173,8 @@ private fun MatchOptionsSheet(repo: TvRepo, m: Matches.Match, onDismiss: () -> U
         value = out.toList()
     }
     val options = mine + others.orEmpty()
+    // Qué canales lo pasan en cada país (Colombia, México, Estados Unidos…)
+    val tv = remember(f, m.id) { if (f == null) emptyList() else runCatching { Matches.tvByCountry(m) }.getOrDefault(emptyList()) }
     val play = { i: Int -> onPick(options.map { it.channel }, i) }
 
     androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Jx.Surface,
@@ -188,17 +190,17 @@ private fun MatchOptionsSheet(repo: TvRepo, m: Matches.Match, onDismiss: () -> U
                         Text(if (m.live) m.scoreText else "vs", style = PType.Hero, color = Jx.Text, modifier = Modifier.padding(horizontal = 10.dp))
                         Team(m.away, Modifier.weight(1f))
                     }
-                    f?.tvNames?.takeIf { it.isNotEmpty() }?.let {
-                        Text("📺 Lo pasan: " + it.take(4).joinToString(", "), style = PType.Small, color = Jx.TextSoft,
-                            textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
-                    }
                 }
+            }
+            if (tv.isNotEmpty() && mine.isNotEmpty()) item(key = "tv_hint") {
+                Text("Tus opciones salen de esta programación. ¿No está? Toca un canal para buscarlo.", style = PType.Small, color = Jx.Faint)
             }
             when {
                 f == null -> item(key = "wait") { Text("Buscando en tus listas…", style = PType.Body, color = Jx.Muted) }
                 mine.isEmpty() -> item(key = "none") {
-                    Text("No encontré este partido en tus listas." +
-                        (m.broadcasts.firstOrNull()?.let { "\nLo pasa $it." } ?: ""), style = PType.Body, color = Jx.Muted)
+                    Text(if (tv.isEmpty()) "No encontré qué canal lo pasa ni este partido en tus listas."
+                        else "No reconocí esos canales en tus listas. Toca uno para buscarlo tú:",
+                        style = PType.Body, color = Jx.Muted)
                 }
                 else -> {
                     item(key = "h_mine") { Section("EN TU SERVIDOR · ${mine.first().server}", Neon) }
@@ -215,6 +217,25 @@ private fun MatchOptionsSheet(repo: TvRepo, m: Matches.Match, onDismiss: () -> U
                     if (!f.sure) item(key = "maybe") {
                         Text("Ninguna guía confirma el partido: estos canales suelen pasar esta liga. Si no es, usa ▲▼ en el reproductor para cambiar.",
                             style = PType.Small, color = Jx.Faint, modifier = Modifier.padding(top = 6.dp))
+                    }
+                }
+            }
+            if (tv.isNotEmpty()) {
+                item(key = "h_tv") { Section("📺 LO PASAN (toca para buscar)", Jx.TextSoft) }
+                items(tv.size, key = { "tv" + it }) { i ->
+                    val (country, names) = tv[i]
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(country, style = PType.Tiny, color = Jx.Muted)
+                        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            names.forEach { n ->
+                                val q = n.replace(Regex("\\s*\\(.*\\)"), "").trim()
+                                Text("🔍 $q", style = PType.Label, color = Jx.Text, maxLines = 1,
+                                    modifier = Modifier.clip(RoundedCornerShape(18.dp)).background(Card)
+                                        .border(1.dp, Color(0x3300E5FF), RoundedCornerShape(18.dp))
+                                        .clickable { onSearch(q) }.padding(horizontal = 12.dp, vertical = 7.dp))
+                            }
+                        }
                     }
                 }
             }
