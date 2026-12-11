@@ -888,6 +888,16 @@ fun PhoneSettings(repo: TvRepo, act: PhoneActivity, account: Account, onAddAccou
                 PButton("Cambiar sola de señal si el canal falla: " + if (failover) "Sí" else "No", Modifier.fillMaxWidth(), primary = false) {
                     failover = !failover; com.jox3.iptvexo.tv.player.Failover.setEnabled(tctx, failover)
                 }
+                // Libreta del vigilante: qué hacer con los canales que salen caídos
+                if (!com.jox3.iptvexo.AppMode.cine) {
+                    var deadMode by remember { mutableStateOf(com.jox3.iptvexo.tv.data.WatchBook.deadMode(tctx)) }
+                    PButton("Canales caídos (vigilante): " + listOf("Al final de la lista", "Escondidos", "Mostrar igual")[deadMode], Modifier.fillMaxWidth(), primary = false) {
+                        deadMode = (deadMode + 1) % 3; com.jox3.iptvexo.tv.data.WatchBook.setDeadMode(tctx, deadMode)
+                    }
+                    val wb = remember { com.jox3.iptvexo.tv.data.AccountStore(tctx).current()?.let { com.jox3.iptvexo.tv.data.WatchBook.summary(it) } }
+                    Text(if (wb == null || wb.first + wb.second + wb.third == 0) "Vigilante: aún no hay datos de esta lista (se llenan cuando el celular vigilante la revise)."
+                        else "Vigilante en esta lista: ${wb.first} bien · ${wb.second} lentos · ${wb.third} caídos", style = PType.Tiny, color = Jx.Muted)
+                }
                 // Lo mejor de hoy (fila del Inicio) y avisos de partidos/programas
                 var todayOn by remember { mutableStateOf(com.jox3.iptvexo.tv.data.Today.enabled(tctx)) }
                 PButton("“Lo mejor de hoy” en el Inicio: " + if (todayOn) "Sí" else "No", Modifier.fillMaxWidth(), primary = false) {

@@ -90,13 +90,14 @@ object MergedCats {
             }.awaitAll()
         }
         return withContext(Dispatchers.Default) {
-            val seen = HashSet<String>()
-            val out = ArrayList<Channel>()
+            // El mismo canal en varias listas: queda la copia que el vigilante dice que funciona
+            val best = LinkedHashMap<String, Channel>()
             for (l in lists) for (c in l) {
                 val k = chKey(c.name).ifBlank { c.id }
-                if (seen.add(k)) out += c
+                val old = best[k]
+                if (old == null || WatchBook.rank(c, current) < WatchBook.rank(old, current)) best[k] = c
             }
-            out.mapIndexed { i, c -> c.copy(num = i + 1) }
+            WatchBook.arrange(current, best.values.toList()).mapIndexed { i, c -> c.copy(num = i + 1) }
         }
     }
 }

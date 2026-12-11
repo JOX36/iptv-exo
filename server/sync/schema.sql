@@ -148,3 +148,17 @@ CREATE TABLE IF NOT EXISTS app_errors (
   ts      INTEGER NOT NULL,
   PRIMARY KEY (sig, ver, device)
 );
+
+-- Libreta del vigilante: cómo le fue a cada canal en vivo la última vez que se probó
+-- (st 0 bien · 1 lento · 2 caído; ms = lo que tardó en arrancar; kb = kbit/s que llegaron).
+-- Solo la huella del servidor y el número del canal, nunca usuario ni contraseña.
+CREATE TABLE IF NOT EXISTS watch (
+  srv TEXT NOT NULL,
+  id  TEXT NOT NULL,
+  st  INTEGER NOT NULL,
+  ms  INTEGER NOT NULL,
+  kb  INTEGER NOT NULL,
+  ts  INTEGER NOT NULL,
+  PRIMARY KEY (srv, id)
+);
+CREATE INDEX IF NOT EXISTS watch_srv_ts ON watch (srv, ts);

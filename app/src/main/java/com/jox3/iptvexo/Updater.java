@@ -129,7 +129,7 @@ public final class Updater {
                         JSONObject a = assets.getJSONObject(i);
                         String an = a.optString("name", "");
                         // Cada app (TV, Cine, En Vivo) toma SU apk de la versión publicada
-                        if (an.toLowerCase().endsWith(".apk") && (an.startsWith(AppMode.apkPrefix) || (AppMode.full && !an.startsWith("JOX3-Cine-") && !an.startsWith("JOX3-EnVivo-")))) {
+                        if (an.toLowerCase().endsWith(".apk") && (an.startsWith(AppMode.apkPrefix) || (AppMode.full && !an.startsWith("JOX3-Cine-") && !an.startsWith("JOX3-EnVivo-") && !an.startsWith("JOX3-Vigilante-")))) {
                             apkUrl = a.optString("browser_download_url", null);
                             size = a.optLong("size", 0);
                             break;

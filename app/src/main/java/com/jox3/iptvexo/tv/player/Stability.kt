@@ -197,6 +197,8 @@ object Stability {
         // Tiempo de respuesta del servidor: desempata cuando aún no hay mediciones
         // (394 ms gana a 800 ms); con historial pesa poco frente a lo medido
         if (st != null && st.ok) base -= minOf(st.pingMs / 150.0, 8.0) * (if (s == null || s.starts == 0) 1.0 else 0.4)
+        // Lo que dice la libreta del vigilante (probado hace poco desde la casa)
+        base += com.jox3.iptvexo.tv.data.WatchBook.adjust(acc, id)
         return base.toInt().coerceIn(0, 100)
     }
 

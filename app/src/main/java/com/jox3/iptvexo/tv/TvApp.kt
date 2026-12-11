@@ -278,6 +278,13 @@ private fun MainShell(
     com.jox3.iptvexo.tv.player.WatchTogether.appContext = context.applicationContext
     // ── Recordatorios de la guía: revisar cada 20 s si algo empieza ──
     LaunchedEffect(Unit) { while (true) { com.jox3.iptvexo.tv.data.Reminders.checkDue(context); delay(20_000) } }
+    // Libreta del vigilante: qué canales funcionan (se trae lo nuevo cada 10 min)
+    if (!com.jox3.iptvexo.AppMode.cine) LaunchedEffect(Unit) {
+        while (true) {
+            runCatching { com.jox3.iptvexo.tv.data.WatchBook.refresh(context, com.jox3.iptvexo.tv.data.AccountStore(context).all()) }
+            kotlinx.coroutines.delay(10 * 60_000L)
+        }
+    }
     // ── "Porque viste…" al terminar una película o serie ──
     var because by remember { mutableStateOf<SavedItem?>(null) }
     vod.onFinished = { because = it }
