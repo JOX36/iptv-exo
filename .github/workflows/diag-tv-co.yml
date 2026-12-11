@@ -6,28 +6,26 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - name: Probar servidor JOX3
+      - name: Cruz Azul vs Guadalajara
         run: |
-          for cc in co ar; do curl -s -o /tmp/w_$cc -w "cc=$cc status=%{http_code} time=%{time_total}s size=%{size_download}\n" "https://jox3-sync.jox3tv.workers.dev/v1/tvco?cc=$cc"; head -c 300 /tmp/w_$cc; echo; done
-      - name: Probar parseo
-        run: |
-          python3 -c "
-          s=open('server/sync/src/index.js').read();i=s.index('export function parseFotmobTv');j=s.index('async function tvColombia');open('/tmp/f.mjs','w').write(s[i:j])"
-          for cc in co ar mx us; do
-            curl -sL -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36" -H "Accept-Language: es" -o /tmp/p_$cc "https://www.fotmob.com/es/tv-guide/$cc"
+          for cc in co ar mx cl pe ec us es; do
+            curl -s "https://jox3-sync.jox3tv.workers.dev/v1/tvco?cc=$cc" -o /tmp/w_$cc
+            echo "== $cc: $(python3 -c "import json;print(len(json.load(open('/tmp/w_$cc')).get('matches',[])))")"
+            python3 - $cc <<'PY'
+          import json,sys
+          d=json.load(open('/tmp/w_'+sys.argv[1]))
+          for m in d.get('matches',[]):
+              s=(m.get('h','')+' '+m.get('a','')).lower()
+              if any(k in s for k in ['cruz','guadal','chivas','azul']): print(json.dumps(m,ensure_ascii=False))
+          ms=[m.get('h','')+' vs '+m.get('a','') for m in d.get('matches',[])]
+          print('ejemplos:', ms[:6])
+          PY
           done
-          cat > /tmp/t.mjs <<'JS'
-          import { parseFotmobTv } from '/tmp/f.mjs';
-          import fs from 'fs';
-          for (const cc of ['co','ar','mx','us']) {
-            const h = fs.readFileSync('/tmp/p_'+cc,'utf8');
-            let m = []; try { m = parseFotmobTv(h, cc) || []; } catch (e) { console.log(cc, 'ERR', String(e)); }
-            const x = m.filter(x => /champions/i.test(x.l)).map(x => x.t+' '+x.h+' vs '+x.a+' -> '+x.ch.join(' / ')).join(' || ');
-            const chans = {}; for (const y of m) for (const c of y.ch) chans[c]=(chans[c]||0)+1;
-            console.log('CC', cc, 'size', h.length, 'count', m.length, 'ejemplo', JSON.stringify(x||m[0]), 'top', JSON.stringify(Object.entries(chans).sort((a,b)=>b[1]-a[1]).slice(0,12)));
-          }
-          JS
-          node /tmp/t.mjs
+          echo "== ESPN mex.1"
+          curl -s "https://site.api.espn.com/apis/site/v2/sports/soccer/mex.1/scoreboard" | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)
+          for e in d.get('events',[]):
+            c=e['competitions'][0]
+            print(e['name'], e['date'], [b.get('names') for b in c.get('broadcasts',[])], [g.get('media',{}).get('shortName') for g in c.get('geoBroadcasts',[])], [(t['team'].get('shortDisplayName'),t['team'].get('displayName')) for t in c['competitors']])
+          "
