@@ -435,7 +435,11 @@ private fun PhoneShell(
                             onServers = { pages.add(Page.Servers) }, onImported = onSwitch) { pages.removeAt(pages.lastIndex) }
                     }
                     tab == Tab.Matches -> Box(Modifier.statusBarsPadding()) {
-                        PhoneMatches(repo) { chans, i, label -> playChannel(chans, i, label, from = Tab.Matches) }
+                        PhoneMatches(repo, onSearch = { q ->
+                            com.jox3.iptvexo.tv.data.SearchMemory.query = q
+                            com.jox3.iptvexo.tv.data.SearchMemory.only = null
+                            pages.clear(); tab = Tab.Search
+                        }) { chans, i, label -> playChannel(chans, i, label, from = Tab.Matches) }
                     }
                     tab == Tab.Settings -> Box(Modifier.statusBarsPadding()) {
                         PhoneSettings(repo, act, account, onAddAccount = onAdd, onLogout = onLogout,

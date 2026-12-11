@@ -329,8 +329,22 @@ object Matches {
             if (f.length >= 4 || (f.length >= 2 && ' ' !in f)) out += f   // "PSV", "AZ" también valen
             f.split(' ').filter { it.length >= 4 && it !in weak }.forEach { out += it }
         }
+        // Apodos: ESPN dice "Guadalajara" y la programación "Chivas", etc.
+        for ((k, v) in nicknames) if (out.any { it == k || it.endsWith(" $k") || it.startsWith("$k ") }) out += v
         return out.toList()
     }
+
+    private val nicknames = mapOf(
+        "guadalajara" to listOf("chivas"), "chivas" to listOf("guadalajara"),
+        "unam" to listOf("pumas"), "pumas" to listOf("unam"),
+        "internazionale" to listOf("inter"), "inter milan" to listOf("inter"),
+        "manchester united" to listOf("man utd", "man united"), "manchester city" to listOf("man city"),
+        "paris saint germain" to listOf("psg", "paris sg"), "psg" to listOf("paris saint germain"),
+        "atletico nacional" to listOf("nacional"), "independiente medellin" to listOf("dim", "medellin"),
+        "america de cali" to listOf("america"), "bayern munich" to listOf("bayern"), "bayern munchen" to listOf("bayern"),
+        "tigres uanl" to listOf("tigres"), "monterrey" to listOf("rayados"), "santos laguna" to listOf("santos"),
+        "atletico madrid" to listOf("atletico de madrid", "atleti"), "atletico de madrid" to listOf("atletico madrid"),
+    )
 
     private fun word(term: String) = Regex("(?<![a-z0-9])" + Regex.escape(term) + "(?![a-z0-9+])")
 
@@ -416,12 +430,37 @@ object Matches {
                 ((h.any { it.containsMatchIn(tv.home) } && a.any { it.containsMatchIn(tv.away) }) ||
                  (h.any { it.containsMatchIn(tv.away) } && a.any { it.containsMatchIn(tv.home) }))
         }
+            // Si un equipo tiene otro nombre: basta con que coincida uno y la hora exacta (±10 min)
+            ?: tvList.firstOrNull { tv ->
+                tv.cc == cc && kotlin.math.abs(tv.t - m.start) <= 10 * 60 &&
+                    ((h.any { it.containsMatchIn(tv.home) } || a.any { it.containsMatchIn(tv.away) }) ||
+                     (h.any { it.containsMatchIn(tv.away) } || a.any { it.containsMatchIn(tv.home) }))
+            }
         return hit?.channels.orEmpty()
+    }
+
+    /**
+     * Qué canales pasan el partido en cada país (para mostrarlos y buscarlos a mano):
+     * ("Colombia", ["Win Sports+"]), ("México", ["TUDN", "Canal 5"])…  Sin apps ni páginas web.
+     */
+    fun tvByCountry(m: Match): List<Pair<String, List<String>>> {
+        val seen = HashSet<String>()
+        val out = ArrayList<Pair<String, List<String>>>()
+        for (cc in COUNTRIES) {
+            val ns = tvFor(m, cc).filter { n ->
+                val low = n.lowercase(Locale.ROOT)
+                !Regex("\\.com|youtube|(?<![a-z])app(?![a-z])|network|por confirmar").containsMatchIn(low) &&
+                    seen.add(fold(low.replace(Regex("\\(.*\\)"), "")))
+            }
+            if (ns.isNotEmpty()) out += (countryNames[cc] ?: cc.uppercase()) to ns
+        }
+        if (out.isEmpty()) m.broadcasts.filter { seen.add(fold(it)) }.takeIf { it.isNotEmpty() }?.let { out += "Según ESPN" to it }
+        return out
     }
 
     /** Cómo puede llamarse ese canal en una lista ("Win Fútbol +" → "win+ futbol", "win sports+"…). */
     private fun aliases(tvName: String): List<String> {
-        val f = fold(tvName).replace(" +", "+")
+        val f = fold(tvName.replace(Regex("\\(.*?\\)"), "")).replace(" +", "+")   // "TUDN (US)" → "tudn"
         val out = LinkedHashSet<String>()
         out += f
         when {
