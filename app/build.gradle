@@ -49,6 +49,14 @@ android {
             buildConfigField "String", "APP_MODE", "\"envivo\""
             resValue "string", "app_name", "JOX3 En Vivo"
         }
+        // JOX3 Vigilante: no reproduce nada. Prueba los canales en vivo de tus listas desde un
+        // celular en casa y sube la "libreta" (cuáles funcionan) para las demás apps.
+        vigilante {
+            dimension "app"
+            applicationIdSuffix ".vigilante"
+            buildConfigField "String", "APP_MODE", "\"vigilante\""
+            resValue "string", "app_name", "JOX3 Vigilante"
+        }
     }
 
     // Keystore de debug FIJO. Sin esto, cada build de GitHub Actions corre en una

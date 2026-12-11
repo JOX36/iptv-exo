@@ -24,6 +24,7 @@
 
 import { aiSearch, aiEpg, aiStatus, aiFrame, aiToday, aiWhat, aiSame, aiWhat2, aiPick, aiSkip, aiGuide } from "./ai.js";
 import { stabPost, stabGet } from "./stab.js";
+import { watchPost, watchGet } from "./watch.js";
 
 const LISTS = new Set(["fav", "recent", "resume", "profile", "vault", "hide"]);
 const MAX_CHANGES = 500;
@@ -71,6 +72,9 @@ export default {
       if (url.pathname === "/v1/errors" && req.method === "POST") return await errorsPost(req, env);
       if (url.pathname === "/v1/stab" && req.method === "POST") return await stabPost(req, env);
       if (url.pathname === "/v1/stab/get" && req.method === "POST") return await stabGet(req, env);
+      // Libreta del vigilante (ver watch.js)
+      if (url.pathname === "/v1/watch" && req.method === "POST") return await watchPost(req, env);
+      if (url.pathname === "/v1/watch/get" && req.method === "POST") return await watchGet(req, env);
       const inv = url.pathname.match(/^\/v\/(\d{6})$/);
       if (inv && req.method === "GET") return await invitePage(env, inv[1]);
       const m = url.pathname.match(/^\/v1\/room\/(\d{6})\/ws$/);

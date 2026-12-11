@@ -206,6 +206,14 @@ class LivePlayback(private val context: Context, private val repo: TvRepo) {
         Failover.preset = null
         backup?.let { tried += it.key }
         if (!ch.id.startsWith("ext:")) repo.library.addRecentChannel(SavedItem("live", ch.id, ch.name, ch.logo, categoryId = ch.categoryId))
+        // El vigilante lo probó hace poco y está caído: se pasa de una a otra copia (sin esperar el error)
+        val src = backup?.let { it.account to it.id } ?: (repo.api.account to ch.id)
+        if (Failover.enabled(context) && com.jox3.iptvexo.tv.data.WatchBook.isDead(src.first, src.second)) {
+            srcAcc = null   // no se le baja puntaje al canal anterior
+            tried += src.first.key + "|" + src.second
+            failover("está caído (vigilante)")
+            return
+        }
         load()
     }
 

@@ -21,7 +21,8 @@ public class MainActivity extends AppCompatActivity {
         // Pantalla de inicio oficial de Android 12+ (compatible con versiones anteriores)
         SplashScreen.installSplashScreen(this);
         super.onCreate(savedInstanceState);
-        Class<?> target = isTvDevice()
+        Class<?> target = AppMode.watch ? com.jox3.iptvexo.watch.WatchActivity.class
+            : isTvDevice()
             ? com.jox3.iptvexo.tv.TvActivity.class
             : com.jox3.iptvexo.phone.PhoneActivity.class;
         Intent open = new Intent(this, target);

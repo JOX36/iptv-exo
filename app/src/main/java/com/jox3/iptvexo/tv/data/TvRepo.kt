@@ -57,7 +57,8 @@ class TvRepo(private val context: android.content.Context, val api: XtreamApi, v
     }
 
     suspend fun channels(catId: String): List<Channel> =
-        lock.withLock { channels[catId] } ?: api.channels(catId).also { lock.withLock { channels[catId] = it } }
+        (lock.withLock { channels[catId] } ?: api.channels(catId).also { lock.withLock { channels[catId] = it } })
+            .let { WatchBook.arrange(api.account, it) }   // los caídos (según el vigilante) al final
 
     suspend fun movies(catId: String): List<Movie> =
         lock.withLock { movies[catId] } ?: api.movies(catId).also { lock.withLock { movies[catId] = it } }

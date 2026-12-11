@@ -283,6 +283,13 @@ private fun PhoneShell(
     }
     // Recordatorios: revisar cada 20 s si algo empieza
     LaunchedEffect(Unit) { while (true) { com.jox3.iptvexo.tv.data.Reminders.checkDue(context); kotlinx.coroutines.delay(20_000) } }
+    // Libreta del vigilante: qué canales funcionan (se trae lo nuevo cada 10 min)
+    if (!com.jox3.iptvexo.AppMode.cine) LaunchedEffect(Unit) {
+        while (true) {
+            runCatching { com.jox3.iptvexo.tv.data.WatchBook.refresh(context, com.jox3.iptvexo.tv.data.AccountStore(context).all()) }
+            kotlinx.coroutines.delay(10 * 60_000L)
+        }
+    }
     // Se tocó la notificación de un recordatorio (jox3://open?kind=live…): poner ese canal
     val openLink = com.jox3.iptvexo.tv.GoogleTv.pendingLink
     LaunchedEffect(openLink) {
