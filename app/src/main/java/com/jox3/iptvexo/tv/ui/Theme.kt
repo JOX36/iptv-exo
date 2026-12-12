@@ -54,6 +54,8 @@ val Display = if (com.jox3.iptvexo.AppMode.live) FontFamily(
     Font(R.font.rajdhani_semibold, FontWeight.SemiBold),
     Font(R.font.rajdhani_bold, FontWeight.Bold),
 )
+/** Letra alta y llamativa de los nombres de categoría (Bebas Neue, licencia OFL en licencias/). */
+val Tall = FontFamily(Font(R.font.bebas_neue, FontWeight.Normal))
 val Body = FontFamily(
     Font(R.font.exo2_regular, FontWeight.Normal),
     Font(R.font.exo2_medium, FontWeight.Medium),

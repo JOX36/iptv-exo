@@ -130,7 +130,7 @@ fun CategoryItem(
 ) {
     FocusSurface(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth().height(46.dp),
+        modifier = modifier.fillMaxWidth().height(48.dp),
         focusedScale = 1f,
         container = Color.Transparent,
         // Cian con letra oscura (como el menú del reproductor): el blanco encandila en la TV y se come la letra
@@ -142,8 +142,10 @@ fun CategoryItem(
         val f = LocalSurfaceFocused.current
         if (open) Box(Modifier.align(Alignment.CenterStart).padding(start = 3.dp).width(4.dp).height(22.dp)
             .background(if (f) Jx.OnAccent else Jx.Accent, RoundedCornerShape(2.dp)))
-        Text(label, style = Type.Label.copy(fontSize = 16.sp,
-            fontWeight = if (f || open) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium),
+        // Bebas Neue: letra alta (todo en mayúsculas) que se lee desde el sofá. Tiene un solo grosor,
+        // así que lo que distingue la abierta y la del cursor es el color, no la negrilla.
+        Text(label, style = Type.Label.copy(fontFamily = Tall, fontSize = 23.sp, lineHeight = 24.sp, letterSpacing = 0.6.sp,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Normal),
             maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             modifier = Modifier.align(Alignment.CenterStart).padding(start = 15.dp, end = 10.dp))
     }
