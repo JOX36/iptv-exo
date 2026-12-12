@@ -454,7 +454,10 @@ private fun MainShell(
                             Route.Home -> if (com.jox3.iptvexo.AppMode.cine) com.jox3.iptvexo.tv.screens.CineHomeScreen(repo, nav, host) else HomeScreen(repo, nav, host)
                             Route.Search -> SearchScreen(repo, nav, host, account, allAccounts, onSwitch)
                             Route.Live -> if (com.jox3.iptvexo.AppMode.live) com.jox3.iptvexo.tv.screens.OrbitBackdrop() else LiveScreen(repo, host)
-                            Route.Matches -> com.jox3.iptvexo.tv.screens.MatchesScreen(repo)
+                            Route.Matches -> com.jox3.iptvexo.tv.screens.MatchesScreen(repo, onSearch = { q ->
+                                // "📺 Lo pasan": abre el buscador con ese canal
+                                com.jox3.iptvexo.tv.data.SearchMemory.query = q; nav.open(Route.Search)
+                            })
                             Route.Movies -> MoviesScreen(repo, nav)
                             Route.Series -> SeriesScreen(repo, nav)
                             Route.Favorites -> FavoritesScreen(repo, nav, host)

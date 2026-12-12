@@ -39,9 +39,6 @@ import androidx.compose.ui.unit.dp
 import com.jox3.iptvexo.tv.data.Channel
 import com.jox3.iptvexo.tv.data.Matches
 import com.jox3.iptvexo.tv.data.TvRepo
-import com.jox3.iptvexo.tv.player.Failover
-import com.jox3.iptvexo.tv.player.Stability
-import com.jox3.iptvexo.tv.data.AccountStore
 import com.jox3.iptvexo.tv.data.ServerHub
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -118,23 +115,7 @@ fun PhoneMatches(repo: TvRepo, onSearch: (String) -> Unit, onPlay: (List<Channel
     }
 }
 
-/** Una opción de canal para el partido. */
-private class Option(
-    val channel: Channel,
-    val server: String,
-    val letter: String,
-    val quality: String,
-    val why: String,
-    val confirmed: Boolean,
-    val mine: Boolean,
-)
-
-private fun whyRank(w: String) = when {
-    w.startsWith("La guía") -> 0
-    w.endsWith("Colombia") -> 1
-    w.startsWith("Programación") -> 2
-    else -> 3
-}
+private typealias Option = com.jox3.iptvexo.tv.data.MatchOptions.Option
 
 /** Hoja con todas las opciones de canal de un partido; la mejor sale marcada como Recomendada. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -143,34 +124,12 @@ private fun MatchOptionsSheet(repo: TvRepo, m: Matches.Match, onDismiss: () -> U
     val ctx = LocalContext.current
     val f = found(repo, m)
     val me = repo.api.account
-    val accounts = remember { runCatching { AccountStore(ctx).shown() }.getOrDefault(emptyList()) }
-    val all = remember(accounts) { if (accounts.none { it.key == me.key }) listOf(me) + accounts else accounts }
+    val all = remember(me.key) { com.jox3.iptvexo.tv.data.MatchOptions.accounts(ctx, me) }
     // Opciones de tu servidor, ordenadas: la guía lo confirma → programación de Colombia → otros países; luego la más estable
-    val mine = remember(f) {
-        val chans = f?.channels.orEmpty()
-        chans.map { c ->
-            Option(c, ServerHub.name(all, me), ServerHub.letter(all, me), ServerHub.tagOf(c.name),
-                f!!.why[c.id] ?: if (f.sure) "Programación de TV" else "Suele pasar esta liga", c.id in f.confirmed, true)
-        }.sortedWith(compareBy<Option>({ if (it.confirmed) 0 else 1 }, { whyRank(it.why) })
-            .thenByDescending { runCatching { Stability.score(ctx, me, it.channel.id, it.channel.name) }.getOrDefault(60) })
-    }
+    val mine = remember(f) { com.jox3.iptvexo.tv.data.MatchOptions.mine(ctx, f, all, me) }
     // El mismo canal en tus otros servidores (por si el tuyo falla)
     val others by produceState<List<Option>?>(null, mine) {
-        if (mine.isEmpty() || all.size < 2) { value = emptyList(); return@produceState }
-        val skip = mine.map { me.key + "|" + it.channel.id }.toMutableSet()
-        val out = ArrayList<Option>()
-        for (o in mine.take(3)) {
-            val alts = runCatching { Failover.candidates(ctx, repo, o.channel, skip) }.getOrDefault(emptyList())
-                .filter { it.account.key != me.key }.take(3)
-            for (a in alts) {
-                skip += a.key
-                out += Option(Failover.externalChannel(a, o.channel.logo, o.channel.categoryId), ServerHub.name(all, a.account),
-                    ServerHub.letter(all, a.account), a.tag, "Mismo canal (${o.channel.name})", o.confirmed, false)
-            }
-            value = out.toList()
-            if (out.size >= 8) break
-        }
-        value = out.toList()
+        value = com.jox3.iptvexo.tv.data.MatchOptions.others(ctx, repo, mine, all, me) { value = it }
     }
     val options = mine + others.orEmpty()
     // Qué canales lo pasan en cada país (Colombia, México, Estados Unidos…)
