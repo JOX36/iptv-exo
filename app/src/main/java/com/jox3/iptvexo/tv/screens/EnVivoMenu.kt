@@ -158,6 +158,13 @@ fun EnVivoMenu(repo: TvRepo, nav: Nav, accounts: List<com.jox3.iptvexo.tv.data.A
                 RailBtn(R.drawable.tv_ic_star, "Favoritos", Modifier) { open(Pane.Favs) }
                 RailBtn(R.drawable.tv_ic_ball, "Partidos", Modifier) { open(Pane.Sports) }
                 RailBtn(R.drawable.tv_ic_settings, "Ajustes", Modifier) { nav.open(Route.Settings) }
+                // Salir de la app: OK dos veces (la primera pide confirmar, por si se pulsó sin querer)
+                val act = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+                var exitAsk by remember { mutableStateOf(false) }
+                LaunchedEffect(exitAsk) { if (exitAsk) { delay(3000); exitAsk = false } }
+                RailBtn(R.drawable.tv_ic_logout, if (exitAsk) "OK = salir" else "Salir", Modifier, selected = exitAsk) {
+                    if (exitAsk) { live.stop(); act?.finishAffinity() } else exitAsk = true
+                }
                 Spacer(Modifier.weight(1f))
                 val pc = com.jox3.iptvexo.tv.LocalProfile.current
                 pc.profile?.let { p -> Box(Modifier.width(92.dp)) { com.jox3.iptvexo.tv.ProfileRailButton(p, false, pc.switch) } }
