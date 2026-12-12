@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.border
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.animation.core.animateFloat
@@ -434,7 +436,7 @@ fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
                         } else false
                     }
                     .then(if (cabina) Modifier else Modifier.background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000)))))
-                    .padding(start = if (cabina) 28.dp else 40.dp, end = if (cabina) 28.dp else 40.dp, top = 24.dp, bottom = if (cabina) 18.dp else 16.dp),
+                    .padding(start = if (cabina) 28.dp else 24.dp, end = if (cabina) 28.dp else 24.dp, top = 24.dp, bottom = if (cabina) 18.dp else 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -443,9 +445,10 @@ fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
                     more -> CabinaMore
                     else -> CabinaMain
                 }
-                Row((if (cabina) Modifier.fillMaxWidth().hud(16.dp) else Modifier.glass(20.dp)).padding(6.dp)
-                    .horizontalScroll(androidx.compose.foundation.rememberScrollState()),
-                    horizontalArrangement = if (cabina) Arrangement.SpaceEvenly else Arrangement.spacedBy(2.dp)) {
+                // JOX3 TV: los 12 botones a la vista, repartidos a lo ancho (sin deslizar)
+                Row((if (cabina) Modifier.fillMaxWidth().hud(16.dp) else Modifier.fillMaxWidth().glass(18.dp)).padding(horizontal = 6.dp, vertical = 8.dp)
+                    .then(if (cabina) Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()) else Modifier),
+                    horizontalArrangement = if (cabina) Arrangement.SpaceEvenly else Arrangement.SpaceBetween) {
                     shown.forEach { opt ->
                         OptionTab(
                             cabina = cabina,
@@ -522,21 +525,29 @@ internal fun OptionTab(
     onFocused: () -> Unit, onClick: () -> Unit, cabina: Boolean = false,
 ) {
     // Estilo "dock": ícono con su nombre debajo; el enfocado se pinta de celeste (en la Cabina, de neón)
+    // JOX3 TV: botones compactos para que los 12 quepan sin deslizar; el enfocado crece,
+    // se pinta de celeste con un aro blanco y queda por encima de sus vecinos
+    var focused by remember { mutableStateOf(false) }
     FocusSurface(
         onClick = onClick,
-        modifier = modifier.height(if (cabina) 54.dp else 58.dp).onFocusChanged { if (it.isFocused) onFocused() },
-        shape = RoundedCornerShape(if (cabina) 12.dp else 14.dp),
-        focusedScale = 1.06f,
+        modifier = modifier.height(if (cabina) 54.dp else 48.dp)
+            .zIndex(if (focused) 1f else 0f)
+            .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocused() },
+        shape = RoundedCornerShape(if (cabina) 12.dp else 12.dp),
+        focusedScale = if (cabina) 1.06f else 1.22f,
         container = if (selected) (if (cabina) Color(0x2600E5FF) else Color(0x2E22C3EE)) else Color.Transparent,
         content = if (selected) (if (cabina) Neon else Jx.Accent) else Jx.TextSoft,
         focusedContainer = if (cabina) Neon else Jx.Accent,
         focusedContent = if (cabina) Color(0xFF04121A) else Jx.OnAccent,
         ring = false,
     ) {
-        Column(Modifier.fillMaxHeight().padding(horizontal = 14.dp), verticalArrangement = Arrangement.Center,
+        if (!cabina && focused) Box(Modifier.matchParentSize().border(1.5.dp, Color.White, RoundedCornerShape(12.dp)))
+        Column(Modifier.fillMaxHeight().padding(horizontal = if (cabina) 14.dp else 7.dp), verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally) {
-            JxIcon(icon, 20.dp)
-            Text(label, style = Type.Small, maxLines = 1, modifier = Modifier.padding(top = 3.dp))
+            JxIcon(icon, if (cabina) 20.dp else 17.dp)
+            Text(label, style = if (cabina) Type.Small else Type.Small.copy(fontSize = 10.sp,
+                    fontWeight = if (focused) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal),
+                maxLines = 1, modifier = Modifier.padding(top = if (cabina) 3.dp else 2.dp))
         }
     }
 }
