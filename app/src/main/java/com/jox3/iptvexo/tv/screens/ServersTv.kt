@@ -156,6 +156,10 @@ fun ServerChooser(
             .sortedByDescending { com.jox3.iptvexo.tv.player.Stability.score(ctx0, it.account, it.id, it.name) }.take(6)
         else hit.copies.distinctBy { it.account.key }
     }
+    // Qué dan ahora en cada señal (si un servidor tiene la guía corrida, se usa la de la mayoría)
+    val nowMap by androidx.compose.runtime.produceState<Map<String, ServerHub.NowInfo>?>(null, hit.key) {
+        value = if (hit.kind == "live") ServerHub.nowForCopies(ctx0, options) else emptyMap()
+    }
     Box(Modifier.fillMaxSize().background(Color(0xCC000000)), contentAlignment = Alignment.Center) {
         Column(
             Modifier.width(520.dp).background(Jx.Rail, RoundedCornerShape(16.dp)).padding(22.dp).focusGroup(),
@@ -168,7 +172,7 @@ fun ServerChooser(
                 val isCurrent = c.account.key == current.key
                 FocusSurface(
                     onClick = { onPick(c) },
-                    modifier = Modifier.fillMaxWidth().height(if (c.kind == "live") 74.dp else 58.dp).let { if (i == 0) it.focusRequester(firstReq) else it },
+                    modifier = Modifier.fillMaxWidth().height(if (c.kind == "live") (if (i == 0 && options.size > 1) 94.dp else 74.dp) else 58.dp).let { if (i == 0) it.focusRequester(firstReq) else it },
                     focusedScale = 1.02f, container = Jx.Surface,
                 ) {
                     Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically,
@@ -184,11 +188,23 @@ fun ServerChooser(
                             Text((if (c.kind == "live" && i == 0 && options.size > 1) "▶ Mejor opción · " else "") +
                                 (if (isCurrent) "Servidor actual · " else "Cambia a este servidor · ") + statusText(st),
                                 style = Type.Small, color = Jx.Muted, maxLines = 1)
+                            if (c.kind == "live" && i == 0 && options.size > 1) {
+                                val why = remember(c, com.jox3.iptvexo.tv.player.Stability.version.intValue, ServerHub.status[c.account.key]) {
+                                    com.jox3.iptvexo.tv.player.Stability.reason(ctx0, c.account, c.id, c.name)
+                                }
+                                Text("Por qué: $why", style = Type.Small, color = Jx.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                             if (c.kind == "live") {
-                                val ctx = androidx.compose.ui.platform.LocalContext.current
-                                val now by androidx.compose.runtime.produceState<String?>(null, c) { value = ServerHub.nowOn(ctx, c) }
-                                Text(when (now) { null -> "Buscando la guía…"; "" -> "Sin guía en este servidor"; else -> "▶ Ahora: $now" },
-                                    style = Type.Small, color = if (now.isNullOrEmpty()) Jx.Faint else Jx.Accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val n = nowMap?.let { it[c.account.key + "|" + c.id] ?: ServerHub.NowInfo("") }
+                                Text(when {
+                                        n == null -> "Buscando la guía…"
+                                        n.title.isEmpty() -> "Sin guía en este servidor"
+                                        n.next -> "Sigue: ${n.title} (nada al aire según la guía)"
+                                        n.fixed -> "▶ Ahora: ${n.title} · guía ajustada"
+                                        else -> "▶ Ahora: ${n.title}"
+                                    },
+                                    style = Type.Small, color = if (n == null || n.title.isEmpty() || n.next) Jx.Faint else Jx.Accent,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                         Box(Modifier.size(8.dp).background(statusColor(st), CircleShape))

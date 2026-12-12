@@ -214,4 +214,38 @@ object Stability {
         return same.maxWithOrNull(compareBy<ServerHub.Copy> { score(ctx, it.account, it.id, it.name) }
             .thenBy { if (it.account.key == current?.key) 1 else 0 })
     }
+
+    /**
+     * Por qué una señal es la "Mejor opción", en palabras simples
+     * ("Abrió 9 de 10 veces · casi no se pega · arranca en 1,2 s").
+     */
+    fun reason(ctx: Context, acc: Account, id: String, name: String): String {
+        val mine = read(ctx, acc, id)
+        val g = others(acc, id)
+        val s = if (g == null) mine else (mine ?: Stats(0, 0, 0, 0, 0, 0)).let {
+            Stats(it.starts + g.starts, it.ok + g.ok, it.stalls + g.stalls, it.fails + g.fails, it.msTotal + g.msTotal, it.ts)
+        }
+        val parts = ArrayList<String>(4)
+        if (s != null && s.starts >= 2) {
+            parts += "Abrió ${s.ok} de ${s.starts} veces" + (if (g != null && (mine?.starts ?: 0) == 0) " (en otros equipos)" else "")
+            if (s.ok >= 2) {
+                val rate = s.stalls.toDouble() / s.ok
+                parts += when { s.stalls == 0 -> "no se pega"; rate < 0.3 -> "casi no se pega"; else -> "se pega a veces" }
+                val avg = s.msTotal / 1000.0 / s.ok
+                if (avg > 0.05) parts += "arranca en " + String.format(java.util.Locale("es", "CO"), "%.1f", avg) + " s"
+            }
+        }
+        when (com.jox3.iptvexo.tv.data.WatchBook.entry(acc, id)?.st) {
+            com.jox3.iptvexo.tv.data.WatchBook.OK -> parts += "el vigilante la probó y funciona"
+            com.jox3.iptvexo.tv.data.WatchBook.SLOW -> parts += "el vigilante la vio lenta"
+            else -> {}
+        }
+        if (parts.isEmpty()) {
+            parts += "Aún sin mediciones"
+            ServerHub.status[acc.key]?.takeIf { it.ok }?.let { parts += "servidor responde en ${it.pingMs} ms" }
+        }
+        val tag = ServerHub.tagOf(name).substringBefore(" ·")
+        if (tag == "FHD" || tag == "HD") parts += "calidad $tag"
+        return parts.take(4).joinToString(" · ")
+    }
 }

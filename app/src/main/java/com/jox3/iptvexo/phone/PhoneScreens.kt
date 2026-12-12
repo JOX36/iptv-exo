@@ -659,6 +659,10 @@ fun PhoneSearch(
                 val opts = (if (h.kind == "live") h.copies.distinctBy { it.account.key + "|" + it.id }
                     .sortedByDescending { com.jox3.iptvexo.tv.player.Stability.score(ctx, it.account, it.id, it.name) }.take(6)
                  else h.copies.distinctBy { it.account.key })
+                // Qué dan ahora en cada señal (si un servidor tiene la guía corrida, se usa la de la mayoría)
+                val nowMap by produceState<Map<String, ServerHub.NowInfo>?>(null, h.key) {
+                    value = if (h.kind == "live") ServerHub.nowForCopies(ctx, opts) else emptyMap()
+                }
                 opts.forEachIndexed { i, c ->
                     val st = ServerHub.status[c.account.key]
                     val cur = c.account.key == me.key
@@ -676,10 +680,23 @@ fun PhoneSearch(
                             Text((if (c.kind == "live" && i == 0 && h.copies.size > 1) "▶ Mejor opción · " else "") +
                                 (if (cur) "Servidor actual · " else "Cambia a este servidor · ") + com.jox3.iptvexo.tv.screens.statusText(st),
                                 style = PType.Tiny, color = if (i == 0) Jx.Line else Jx.Muted, maxLines = 1)
+                            if (c.kind == "live" && i == 0 && h.copies.size > 1) {
+                                val why = remember(c, com.jox3.iptvexo.tv.player.Stability.version.intValue, ServerHub.status[c.account.key]) {
+                                    com.jox3.iptvexo.tv.player.Stability.reason(ctx, c.account, c.id, c.name)
+                                }
+                                Text("Por qué: $why", style = PType.Tiny, color = Jx.Bg, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
                             if (c.kind == "live") {
-                                val now by produceState<String?>(null, c) { value = ServerHub.nowOn(ctx, c) }
-                                Text(when (now) { null -> "Buscando la guía…"; "" -> "Sin guía en este servidor"; else -> "▶ Ahora: $now" },
-                                    style = PType.Tiny, color = if (now.isNullOrEmpty()) (if (i == 0) Jx.Line else Jx.Faint) else (if (i == 0) Jx.Bg else Jx.Accent),
+                                val n = nowMap?.let { it[c.account.key + "|" + c.id] ?: ServerHub.NowInfo("") }
+                                Text(when {
+                                        n == null -> "Buscando la guía…"
+                                        n.title.isEmpty() -> "Sin guía en este servidor"
+                                        n.next -> "Sigue: ${n.title} (nada al aire)"
+                                        n.fixed -> "▶ Ahora: ${n.title} · guía ajustada"
+                                        else -> "▶ Ahora: ${n.title}"
+                                    },
+                                    style = PType.Tiny,
+                                    color = if (n == null || n.title.isEmpty() || n.next) (if (i == 0) Jx.Line else Jx.Faint) else (if (i == 0) Jx.Bg else Jx.Accent),
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }

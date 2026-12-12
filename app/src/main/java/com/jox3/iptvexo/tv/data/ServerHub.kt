@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
@@ -29,46 +30,140 @@ object ServerHub {
     /** Desde aquí la respuesta cuenta como lenta (naranja). */
     const val SLOW_MS = 1500L
 
-    // ── Qué están dando en un canal de cualquier servidor (para el buscador) ──
-    private val nowCache = HashMap<String, Pair<Long, String>>()
-    private val nowPermits = kotlinx.coroutines.sync.Semaphore(3)
+    // ── Qué están dando en un canal de cualquier servidor (buscador y "¿De qué servidor?") ──
 
     /**
-     * Programa que se emite ahora en ese canal de ESE servidor: primero su propia guía y,
-     * si no trae, la guía de internet. "" si no hay. Se guarda 3 minutos (sin guía: 1 minuto).
+     * Lo que dan en una señal. [next] = según la guía no hay nada al aire y es lo que sigue.
+     * [fixed] = la guía de ese servidor venía corrida de hora y se tomó la de la mayoría.
      */
-    suspend fun nowOn(ctx: Context, c: Copy): String {
-        if (c.kind != "live") return ""
+    data class NowInfo(val title: String, val next: Boolean = false, val fixed: Boolean = false) {
+        /** Texto corto: el programa, "Sigue: X" (nada al aire según la guía) o "" sin guía. */
+        fun label(): String = when {
+            title.isEmpty() -> ""
+            next -> "Sigue: $title"
+            else -> title
+        }
+    }
+
+    private val schedCache = HashMap<String, Pair<Long, List<EpgItem>>>()
+    private val nowPermits = kotlinx.coroutines.sync.Semaphore(3)
+    /** Cuánto está corrida la guía de cada servidor (ms que hay que sumarle). Se aprende comparando. */
+    private val epgShift = HashMap<String, Long>()
+
+    /** Corrimiento conocido de la guía de ese servidor (0 si está bien o no se sabe). */
+    fun shiftOf(acc: Account): Long = synchronized(epgShift) { epgShift[acc.key] } ?: 0L
+
+    /** Programas de esa señal según SU servidor (se guardan 3 minutos; sin guía, 1 minuto). */
+    private suspend fun scheduleOf(c: Copy): List<EpgItem> {
         val key = c.account.key + "|" + c.id
-        synchronized(nowCache) { nowCache[key] }?.let { (t, v) ->
+        synchronized(schedCache) { schedCache[key] }?.let { (t, v) ->
             if (System.currentTimeMillis() - t < if (v.isEmpty()) 60_000 else 180_000) return v
         }
-        val nowMs = System.currentTimeMillis()
-        var items = nowPermits.withPermit {
-            runCatching { XtreamApi(c.account).shortEpg(c.id, 4) }.getOrDefault(emptyList())
+        val items = nowPermits.withPermit {
+            runCatching { XtreamApi(c.account).shortEpg(c.id, 8) }.getOrDefault(emptyList())
+        }.sortedBy { it.start }
+        synchronized(schedCache) { schedCache[key] = System.currentTimeMillis() to items }
+        return items
+    }
+
+    private suspend fun webSchedule(ctx: Context, name: String): List<EpgItem> =
+        if (!ExternalEpg.isReady()) emptyList() else withContext(Dispatchers.Default) {
+            runCatching { ExternalEpg.match(ctx, name, null, null)?.progs?.map { it.toItem() }.orEmpty() }.getOrDefault(emptyList())
         }
-        if (items.isEmpty() && ExternalEpg.isReady()) {
-            items = withContext(Dispatchers.Default) {
-                runCatching {
-                    ExternalEpg.match(ctx, c.name, null, null)?.progs
-                        ?.map { it.toItem() }.orEmpty()
-                }.getOrDefault(emptyList())
+
+    private fun norm(t: String) = TvRepo.normalize(t).replace(Regex("[^a-z0-9]+"), " ").trim()
+    private fun onAir(items: List<EpgItem>, now: Long, shift: Long = 0L) =
+        items.firstOrNull { now >= it.start + shift && now < it.end + shift }
+
+    /**
+     * Cuánto está corrida la lista [mine] frente a [ref] (ms que hay que sumarle a [mine]): se busca un
+     * mismo programa en las dos, el más cercano a ahora. null = no tienen programas en común.
+     */
+    private fun offsetAgainst(mine: List<EpgItem>, ref: List<EpgItem>, now: Long): Long? {
+        var bestD: Long? = null
+        var bestDist = Long.MAX_VALUE
+        for (r in ref) {
+            val n = norm(r.title)
+            if (n.length < 3) continue
+            for (m in mine) {
+                if (norm(m.title) != n) continue
+                val d = r.start - m.start
+                if (kotlin.math.abs(d) > 14 * 3600_000L) continue
+                val dist = kotlin.math.abs(r.start - now)
+                if (dist < bestDist) { bestDist = dist; bestD = d }
             }
         }
-        val cur = items.firstOrNull { nowMs in it.start until it.end } ?: items.firstOrNull { it.end > nowMs }
-        val title = cur?.title.orEmpty()
-        synchronized(nowCache) { nowCache[key] = System.currentTimeMillis() to title }
-        return title
+        // Redondeado a 5 minutos
+        return bestD?.let { Math.round(it / 300_000.0) * 300_000L }
+    }
+
+    /**
+     * Qué dan ahora en cada señal de un mismo canal (clave: servidor|id). Si un servidor tiene la guía
+     * corrida de hora, se usa la de la mayoría (los demás servidores y la guía de internet).
+     */
+    suspend fun nowForCopies(ctx: Context, copies: List<Copy>): Map<String, NowInfo> = kotlinx.coroutines.coroutineScope {
+        val live = copies.filter { it.kind == "live" }.distinctBy { it.account.key + "|" + it.id }
+        if (live.isEmpty()) return@coroutineScope emptyMap()
+        val webD = async { webSchedule(ctx, live.first().name) }
+        val lists = live.map { c -> async { c to scheduleOf(c) } }.map { it.await() }
+        val web = webD.await()
+        val now = System.currentTimeMillis()
+
+        // Votos: lo que está al aire en cada guía (internet pesa un poco más para desempatar)
+        val votes = HashMap<String, Double>()
+        lists.forEach { (c, items) -> onAir(items, now, shiftOf(c.account))?.let { votes.merge(norm(it.title), 1.0, Double::plus) } }
+        val webNow = onAir(web, now)
+        webNow?.let { votes.merge(norm(it.title), 1.5, Double::plus) }
+        val top = votes.maxByOrNull { it.value }
+        // Mayoría: al menos dos guías de acuerdo (o internet + una), o una sola guía en total
+        val consensus = top?.takeIf { it.value >= 2.0 || votes.size == 1 }?.key
+        // Lista de referencia: la de internet si dice lo mismo; si no, la primera señal que coincide
+        val ref: List<EpgItem>? = consensus?.let { k ->
+            if (webNow != null && norm(webNow.title) == k) web
+            else lists.firstOrNull { (c, its) -> onAir(its, now, shiftOf(c.account))?.let { p -> norm(p.title) == k } == true }
+                ?.let { (c, its) ->
+                    val sh = shiftOf(c.account)
+                    if (sh == 0L) its else its.map { p -> p.copy(start = p.start + sh, end = p.end + sh) }
+                }
+        }
+
+        val out = HashMap<String, NowInfo>()
+        for ((c, items) in lists) {
+            val key = c.account.key + "|" + c.id
+            if (items.isEmpty()) {   // sin guía propia: la de internet
+                out[key] = webNow?.let { NowInfo(it.title) } ?: web.firstOrNull { it.start > now }?.let { NowInfo(it.title, next = true) } ?: NowInfo("")
+                continue
+            }
+            var shift = shiftOf(c.account)
+            var own = onAir(items, now, shift)
+            if (ref != null && consensus != null && (own == null || norm(own.title) != consensus)) {
+                val d = offsetAgainst(items, ref, now)
+                if (d != null && kotlin.math.abs(d) >= 10 * 60_000L) {
+                    // Esta guía está corrida: se corrige y se recuerda para ese servidor
+                    shift = d
+                    synchronized(epgShift) { epgShift[c.account.key] = d }
+                    own = onAir(items, now, shift)
+                    out[key] = NowInfo(own?.title ?: onAir(ref, now)?.title.orEmpty(), fixed = true)
+                    continue
+                }
+            }
+            out[key] = when {
+                own != null -> NowInfo(own.title, fixed = shift != 0L)
+                else -> items.firstOrNull { it.start + shift > now }?.let { NowInfo(it.title, next = true) } ?: NowInfo("")
+            }
+        }
+        out
     }
 
     /** Lo que dan ahora en un canal encontrado: del servidor actual si tiene guía; si no, del primero que la tenga. */
     suspend fun nowForHit(ctx: Context, h: Hit, current: Account): Pair<String, Account?> {
         val copies = h.copies.distinctBy { it.account.key }.sortedBy { if (it.account.key == current.key) 0 else 1 }
-        for (c in copies) {
-            val t = nowOn(ctx, c)
-            if (t.isNotEmpty()) return t to c.account
-        }
-        return "" to null
+        val map = nowForCopies(ctx, copies)
+        // Primero lo que está al aire; si nadie tiene nada al aire, lo que sigue
+        val pick = copies.firstOrNull { map[it.account.key + "|" + it.id]?.let { n -> n.title.isNotEmpty() && !n.next } == true }
+            ?: copies.firstOrNull { map[it.account.key + "|" + it.id]?.title?.isNotEmpty() == true }
+            ?: return "" to null
+        return map[pick.account.key + "|" + pick.id]!!.label() to pick.account
     }
 
     data class Status(
