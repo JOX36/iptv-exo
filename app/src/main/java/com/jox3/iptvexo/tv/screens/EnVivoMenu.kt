@@ -116,6 +116,7 @@ private enum class Pane { None, Now, Cats, Favs, Sports, Search }
 fun EnVivoMenu(repo: TvRepo, nav: Nav, accounts: List<com.jox3.iptvexo.tv.data.Account> = emptyList()) {
     val live = LocalLive.current
     var pane by remember { mutableStateOf(Pane.None) }
+    var sportsWide by remember { mutableStateOf(false) }
     var cat by remember { mutableStateOf<Category?>(null) }
     var theme by remember { mutableStateOf<String?>(null) }
     var ask by remember { mutableStateOf<Ask?>(null) }
@@ -128,7 +129,7 @@ fun EnVivoMenu(repo: TvRepo, nav: Nav, accounts: List<com.jox3.iptvexo.tv.data.A
         if (live.current?.id != ch.id) live.play(ch, list, group)
         live.enterFullscreen()
     }
-    fun open(p: Pane) { pane = p; cat = null; theme = null }
+    fun open(p: Pane) { pane = p; cat = null; theme = null; sportsWide = false }
 
     LaunchedEffect(Unit) { delay(60); runCatching { railReq.requestFocus() } }
 
@@ -184,7 +185,11 @@ fun EnVivoMenu(repo: TvRepo, nav: Nav, accounts: List<com.jox3.iptvexo.tv.data.A
                 Pane.Favs -> if (guideFor != null) GuidePane(repo, guideFor!!, paneReq)
                     else ChannelsPane(repo, Category(FAV, "Favoritos"), paneReq, ::watch, onLong = { ch -> ask = Ask.ChAsk(Category(FAV, "Favoritos"), ch) })
                 Pane.Now -> NowPane(repo, t, paneReq, onTheme = { theme = it }) { ch, list -> watch(ch, list, t ?: "Qué dan ahora") }
-                Pane.Sports -> Box(Modifier.width(720.dp).fillMaxHeight().background(Glass)) { MatchesScreen(repo) }
+                // Con las opciones de un partido abiertas, el panel se ensancha para que quepan lista y opciones
+                Pane.Sports -> Box((if (sportsWide) Modifier.fillMaxWidth() else Modifier.width(720.dp)).fillMaxHeight().background(Glass)) {
+                    MatchesScreen(repo, onSearch = { q -> com.jox3.iptvexo.tv.data.SearchMemory.query = q; open(Pane.Search) },
+                        onSheet = { sportsWide = it })
+                }
                 Pane.Search -> SearchPane(repo, paneReq, ::watch)
                 Pane.None -> Unit
             }
