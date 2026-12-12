@@ -103,6 +103,10 @@ jobs:
             --title "JOX3 TV $VERSION" \
             --notes "${NOTES:-Mejoras y correcciones.}" \
             --target "${{ github.sha }}"
-          # Las otras dos apps se suben DESPUÉS: las versiones viejas de JOX3 TV toman el primer
-          # .apk de la lista, y así siempre encuentran el suyo
           gh release upload "v$VERSION" "JOX3-Cine-$VERSION.apk" "JOX3-EnVivo-$VERSION.apk" "JOX3-Vigilante-$VERSION.apk"
+          # JOX3 TV de antes del 4 de diciembre (1.1.959 o menos) instala el PRIMER .apk de la lista,
+          # y GitHub la ordena por nombre: le tocaba JOX3-Cine y nunca se actualizaba. Esta copia de
+          # JOX3 TV va de primera ("0" va antes que "C"). Las versiones nuevas buscan su propio nombre,
+          # así que no les afecta. Se puede quitar cuando ningún equipo tenga una versión tan vieja.
+          cp "JOX3-TV-$VERSION.apk" "JOX3-0-TV-$VERSION.apk"
+          gh release upload "v$VERSION" "JOX3-0-TV-$VERSION.apk"
