@@ -180,14 +180,30 @@ fun LiveScreen(repo: TvRepo, @Suppress("UNUSED_PARAMETER") host: TvHost) {
     }
     val list = channels?.getOrNull()
 
-    // Al volver de pantalla completa (quizá en otro canal), el foco va al canal que se está viendo
-    var wasFullscreen by remember { mutableStateOf(false) }
+    // Al volver de pantalla completa (quizá en otro canal), se abre la CATEGORÍA de ese canal
+    // y el foco queda sobre él. Si la lista abierta ya lo tiene (Favoritos, Recientes), se queda ahí.
+    var wasFullscreen by remember { mutableStateOf(live.fullscreen) }
+    var focusPlaying by remember { mutableStateOf(false) }
     LaunchedEffect(live.fullscreen) {
         if (live.fullscreen) { wasFullscreen = true; return@LaunchedEffect }
         if (!wasFullscreen) return@LaunchedEffect
         wasFullscreen = false
-        val idx = list?.indexOfFirst { it.id == live.current?.id } ?: -1
+        val cur = live.current ?: return@LaunchedEffect
+        if (list?.any { it.id == cur.id } != true) {
+            allCats.firstOrNull { it.id == cur.categoryId }?.let { c ->
+                if (c.id != selected?.id) selected = c
+            }
+        }
+        focusPlaying = true
+    }
+    // Cuando la lista de esa categoría ya está cargada: se desplaza hasta el canal y le da el foco
+    LaunchedEffect(focusPlaying, list) {
+        if (!focusPlaying) return@LaunchedEffect
+        val l = list ?: return@LaunchedEffect
+        focusPlaying = false
+        val idx = l.indexOfFirst { it.id == live.current?.id }
         if (idx >= 0) {
+            delay(40)
             listState.scrollToItem((idx - 3).coerceAtLeast(0))
             delay(40)
             runCatching { playingReq.requestFocus() }
