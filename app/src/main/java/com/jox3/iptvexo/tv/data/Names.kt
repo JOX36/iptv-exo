@@ -1,5 +1,13 @@
 package com.jox3.iptvexo.tv.data
 
+// Expresiones compiladas una sola vez (antes se compilaban en cada llamada: gastaban memoria en el TV box)
+private val RX_NAMES_1 = Regex("\\s{2,}")
+private val RX_NAMES_2 = Regex("\\s*\\(\\d{4}\\)\\s*$")
+private val RX_NAMES_3 = Regex("(?i)^(episodio|episode|cap[ií]tulo|ep\\.?)\\s*\\d+$")
+private val RX_NAMES_4 = Regex("\\p{M}+")
+private val RX_NAMES_5 = Regex("[^A-Z0-9]+")
+private val RX_NAMES_6 = Regex("\\s+")
+
 /**
  * Nombres limpios para mostrar: quita los prefijos de código que ponen los servidores
  * ("TV | Noticias" → "Noticias", "N | Telemundo Noticias" → "Telemundo Noticias",
@@ -48,7 +56,7 @@ object Names {
             if (code.uppercase() in KEEP) kept += code.uppercase()
             s = rest
         }
-        s = s.replace(Regex("\\s{2,}"), " ").trim()
+        s = s.replace(RX_NAMES_1, " ").trim()
         if (s.isEmpty()) return raw.trim()
         return if (kept.isEmpty() || kept.all { s.contains(it, ignoreCase = true) }) s
         else "$s (${kept.distinct().joinToString(" · ")})"
@@ -68,11 +76,11 @@ object Names {
         var t = raw.trim()
         if (t.isEmpty()) return ""
         EP_CODE.find(t)?.let { m -> if (m.range.first == 0) t = t.substring(m.range.last + 1) }
-        val sr = series.replace(Regex("\\s*\\(\\d{4}\\)\\s*$"), "").trim()
+        val sr = series.replace(RX_NAMES_2, "").trim()
         if (sr.length >= 3 && t.startsWith(sr, ignoreCase = true)) t = t.substring(sr.length)
         t = t.replace(EP_EDGES, "").trim()
         if (sr.isNotEmpty() && t.equals(sr, ignoreCase = true)) return ""
-        if (Regex("(?i)^(episodio|episode|cap[ií]tulo|ep\\.?)\\s*\\d+$").matches(t)) return ""
+        if (RX_NAMES_3.matches(t)) return ""
         return t
     }
 
@@ -111,7 +119,7 @@ object Names {
     /** Palabras (sin tildes, en mayúsculas) de un nombre. */
     private fun words(s: String): List<String> =
         java.text.Normalizer.normalize(strip(s).uppercase(ES), java.text.Normalizer.Form.NFD)
-            .replace(Regex("\\p{M}+"), "").split(Regex("[^A-Z0-9]+")).filter { it.length >= 3 }
+            .replace(RX_NAMES_4, "").split(RX_NAMES_5).filter { it.length >= 3 }
 
     /**
      * El prefijo sale del nombre de la categoría: "NOTI" en "TV NOTICIAS", "PREMIUM" en "CINE PREMIUM",
@@ -150,7 +158,7 @@ object Names {
         val out = sb.toString()
             .replace(MARK_NUM, " $1")   // "TLC (HD) »2«" → "TLC (HD) 2"
             .replace(EDGE_START, "").replace(EDGE_END, "")
-            .replace(Regex("\\s{2,}"), " ").trim()
+            .replace(RX_NAMES_1, " ").trim()
         return out.ifBlank { raw.trim() }
     }
 
@@ -199,7 +207,7 @@ object Names {
         }
         t = t.trim('-', ' ', '|')
         if (t.any { it.isLowerCase() }) return emoji + t
-        val words = t.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val words = t.split(RX_NAMES_6).filter { it.isNotEmpty() }
         val out = words.mapIndexed { i, w ->
             val key = plain(w).lowercase(ES)
             val fixed = ACCENTS[key] ?: w.lowercase(ES)
@@ -248,7 +256,7 @@ object Names {
 
     /** Sin tildes, para comparar palabras clave. */
     private fun plain(s: String) = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
-        .replace(Regex("\\p{M}+"), "")
+        .replace(RX_NAMES_4, "")
 
     private fun flag(iso: String) = iso.uppercase().map { String(Character.toChars(0x1F1E6 + (it - 'A'))) }.joinToString("")
 

@@ -1,0 +1,36 @@
+name: Errores de las apps
+
+# Solo LEE los últimos errores que mandaron las apps (cierres, congeladas, sin memoria).
+# No publica nada ni cambia el servidor. Se lanza a mano desde la pestaña Actions.
+on:
+  workflow_dispatch:
+
+jobs:
+  errores:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Últimos cierres de la app
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: server/sync
+          command: d1 execute jox3 --remote --command "SELECT datetime(ts/1000,'unixepoch') AS cuando, n, ver, device, android, type, substr(msg,1,120) AS msg, ram, doing, substr(sig,1,160) AS sig FROM app_errors ORDER BY ts DESC LIMIT 30"
+
+      - name: Los más repetidos (últimos 7 días)
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: server/sync
+          command: d1 execute jox3 --remote --command "SELECT type, substr(sig,1,160) AS sig, SUM(n) AS veces, MAX(ver) AS ultima_version, datetime(MAX(ts)/1000,'unixepoch') AS ultima_vez FROM app_errors WHERE ts > (strftime('%s','now')-7*86400)*1000 GROUP BY sig ORDER BY veces DESC LIMIT 15"
+
+      - name: Traza de los últimos errores de código
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: server/sync
+          command: d1 execute jox3 --remote --command "SELECT ver, type, substr(trace,1,3500) AS trace FROM app_errors WHERE type NOT IN ('SinMemoria','CerradaPorSistema','CierreSinAviso') ORDER BY ts DESC LIMIT 5"

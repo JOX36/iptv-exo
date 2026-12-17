@@ -15,6 +15,23 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
+// Expresiones compiladas una sola vez (antes se compilaban en cada llamada: gastaban memoria en el TV box)
+private val RX_MATCHES_1 = Regex("\\p{M}+")
+private val RX_MATCHES_2 = Regex("[^a-z0-9+ ]")
+private val RX_MATCHES_3 = Regex("\\s+")
+private val RX_MATCHES_4 = Regex("colombia|(?<![a-z])(co|col)(?![a-z])")
+private val RX_MATCHES_5 = Regex("argentin|(?<![a-z])(ar|arg)(?![a-z])")
+private val RX_MATCHES_6 = Regex("mexic|(?<![a-z])(mx|mex)(?![a-z])")
+private val RX_MATCHES_7 = Regex("chile|(?<![a-z])(cl|chi)(?![a-z])")
+private val RX_MATCHES_8 = Regex("peru|(?<![a-z])(pe|per)(?![a-z])")
+private val RX_MATCHES_9 = Regex("ecuador|(?<![a-z])(ec|ecu)(?![a-z])")
+private val RX_MATCHES_10 = Regex("(?<![a-z])(usa|us|eeuu)(?![a-z])|estados unidos")
+private val RX_MATCHES_11 = Regex("espana|spain|(?<![a-z])(es|esp)(?![a-z])")
+private val RX_MATCHES_12 = Regex("\\.com|youtube|(?<![a-z])app(?![a-z])|network|por confirmar")
+private val RX_MATCHES_13 = Regex("\\(.*\\)")
+private val RX_MATCHES_14 = Regex("\\(.*?\\)")
+private val RX_MATCHES_15 = Regex("youtube|ppv|play$|app$|premium|prime|paramount|apple|fanatiz|vix|zapping|dgo|disney|select|unlimited|online|connect|dispositivos|onefootball|hub|fanplay|peacock|por confirmar|tv bar|max$|\\(us\\)")
+
 /**
  * "Partidos de hoy" (JOX3 En Vivo): marcadores del día desde el marcador público de ESPN
  * (sin clave y sin pasar por el servidor de JOX3) y el canal de tus listas que los pasa.
@@ -316,8 +333,8 @@ object Matches {
 
     private val letterDigit = Regex("(?<=[a-z])(?=[0-9])")
     private fun fold(x: String) = Normalizer.normalize(x.lowercase(Locale.ROOT), Normalizer.Form.NFD)
-        .replace(Regex("\\p{M}+"), "").replace(Regex("[^a-z0-9+ ]"), " ").replace(letterDigit, " ")   // "ESPN2" = "ESPN 2"
-        .replace(Regex("\\s+"), " ").trim()
+        .replace(RX_MATCHES_1, "").replace(RX_MATCHES_2, " ").replace(letterDigit, " ")   // "ESPN2" = "ESPN 2"
+        .replace(RX_MATCHES_3, " ").trim()
 
     private val weak = setOf("fc", "cf", "cd", "sc", "ac", "club", "de", "del", "la", "el", "real", "atletico", "deportivo",
         "independiente", "united", "city", "sporting", "athletic", "sd", "ud", "afc", "the")
@@ -393,10 +410,10 @@ object Matches {
 
     /** Cómo suelen marcar ese país los nombres de canales de las listas ("AR | DSPORTS", "ESPN ARGENTINA"…). */
     private val countryTag = mapOf(
-        "co" to Regex("colombia|(?<![a-z])(co|col)(?![a-z])"), "ar" to Regex("argentin|(?<![a-z])(ar|arg)(?![a-z])"),
-        "mx" to Regex("mexic|(?<![a-z])(mx|mex)(?![a-z])"), "cl" to Regex("chile|(?<![a-z])(cl|chi)(?![a-z])"),
-        "pe" to Regex("peru|(?<![a-z])(pe|per)(?![a-z])"), "ec" to Regex("ecuador|(?<![a-z])(ec|ecu)(?![a-z])"),
-        "us" to Regex("(?<![a-z])(usa|us|eeuu)(?![a-z])|estados unidos"), "es" to Regex("espana|spain|(?<![a-z])(es|esp)(?![a-z])"),
+        "co" to RX_MATCHES_4, "ar" to RX_MATCHES_5,
+        "mx" to RX_MATCHES_6, "cl" to RX_MATCHES_7,
+        "pe" to RX_MATCHES_8, "ec" to RX_MATCHES_9,
+        "us" to RX_MATCHES_10, "es" to RX_MATCHES_11,
     )
 
     private suspend fun loadTv() {
@@ -450,8 +467,8 @@ object Matches {
         for (cc in COUNTRIES) {
             val ns = tvFor(m, cc).filter { n ->
                 val low = n.lowercase(Locale.ROOT)
-                !Regex("\\.com|youtube|(?<![a-z])app(?![a-z])|network|por confirmar").containsMatchIn(low) &&
-                    seen.add(fold(low.replace(Regex("\\(.*\\)"), "")))
+                !RX_MATCHES_12.containsMatchIn(low) &&
+                    seen.add(fold(low.replace(RX_MATCHES_13, "")))
             }
             if (ns.isNotEmpty()) out += (countryNames[cc] ?: cc.uppercase()) to ns
         }
@@ -461,7 +478,7 @@ object Matches {
 
     /** Cómo puede llamarse ese canal en una lista ("Win Fútbol +" → "win+ futbol", "win sports+"…). */
     private fun aliases(tvName: String): List<String> {
-        val f = fold(tvName.replace(Regex("\\(.*?\\)"), "")).replace(" +", "+")   // "TUDN (US)" → "tudn"
+        val f = fold(tvName.replace(RX_MATCHES_14, "")).replace(" +", "+")   // "TUDN (US)" → "tudn"
         val out = LinkedHashSet<String>()
         out += f
         when {
@@ -472,7 +489,7 @@ object Matches {
             f.startsWith("espn") -> {}
         }
         // Plataformas que no son canales de TV: no se buscan
-        return out.filter { it.length >= 3 && !Regex("youtube|ppv|play$|app$|premium|prime|paramount|apple|fanatiz|vix|zapping|dgo|disney|select|unlimited|online|connect|dispositivos|onefootball|hub|fanplay|peacock|por confirmar|tv bar|max$|\\(us\\)").containsMatchIn(it) }
+        return out.filter { it.length >= 3 && !RX_MATCHES_15.containsMatchIn(it) }
     }
 
     /** Palabra exacta que además no siga con un número ("ESPN" no es "ESPN 2"). */

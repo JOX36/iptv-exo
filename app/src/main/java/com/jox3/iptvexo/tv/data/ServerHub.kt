@@ -15,6 +15,15 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
+// Expresiones compiladas una sola vez (antes se compilaban en cada llamada: gastaban memoria en el TV box)
+private val RX_SERVERHUB_1 = Regex("[^a-z0-9]+")
+private val RX_SERVERHUB_2 = Regex("\\b(4k|uhd|2160)\\b")
+private val RX_SERVERHUB_3 = Regex("\\b(fhd|1080p?)\\b")
+private val RX_SERVERHUB_4 = Regex("\\bhd\\b")
+private val RX_SERVERHUB_5 = Regex("\\bsd\\b")
+private val RX_SERVERHUB_6 = Regex("\\blat\\b")
+private val RX_SERVERHUB_7 = Regex("\\b(sub|subtitulad[ao]|vose)\\b")
+
 /**
  * Varios servidores a la vez (cada cuenta guardada es un "servidor"):
  * - Estado de cada uno: si responde, en cuánto tiempo, cuándo vence y conexiones.
@@ -71,7 +80,7 @@ object ServerHub {
             runCatching { ExternalEpg.match(ctx, name, null, null)?.progs?.map { it.toItem() }.orEmpty() }.getOrDefault(emptyList())
         }
 
-    private fun norm(t: String) = TvRepo.normalize(t).replace(Regex("[^a-z0-9]+"), " ").trim()
+    private fun norm(t: String) = TvRepo.normalize(t).replace(RX_SERVERHUB_1, " ").trim()
     private fun onAir(items: List<EpgItem>, now: Long, shift: Long = 0L) =
         items.firstOrNull { now >= it.start + shift && now < it.end + shift }
 
@@ -413,15 +422,15 @@ object ServerHub {
         val n = TvRepo.normalize(name)
         val parts = ArrayList<String>(2)
         when {
-            Regex("\\b(4k|uhd|2160)\\b").containsMatchIn(n) -> parts += "4K"
-            Regex("\\b(fhd|1080p?)\\b").containsMatchIn(n) -> parts += "FHD"
-            Regex("\\bhd\\b").containsMatchIn(n) -> parts += "HD"
-            Regex("\\bsd\\b").containsMatchIn(n) -> parts += "SD"
+            RX_SERVERHUB_2.containsMatchIn(n) -> parts += "4K"
+            RX_SERVERHUB_3.containsMatchIn(n) -> parts += "FHD"
+            RX_SERVERHUB_4.containsMatchIn(n) -> parts += "HD"
+            RX_SERVERHUB_5.containsMatchIn(n) -> parts += "SD"
         }
         when {
-            "latino" in n || Regex("\\blat\\b").containsMatchIn(n) -> parts += "Latino"
+            "latino" in n || RX_SERVERHUB_6.containsMatchIn(n) -> parts += "Latino"
             "castellano" in n -> parts += "Castellano"
-            Regex("\\b(sub|subtitulad[ao]|vose)\\b").containsMatchIn(n) -> parts += "Subtitulada"
+            RX_SERVERHUB_7.containsMatchIn(n) -> parts += "Subtitulada"
         }
         return parts.joinToString(" · ")
     }
