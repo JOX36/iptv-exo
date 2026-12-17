@@ -147,6 +147,10 @@ object Stability {
         update(ctx, acc, id) { it.copy(starts = it.starts + 1, fails = it.fails + 1) }
 
     /** Pegadas por cada vez que se abrió (lo de este equipo y lo de los demás). */
+    /** Cuántas veces arrancó bien (en este equipo y en los demás de la casa). */
+    fun goodStarts(ctx: Context, acc: Account, id: String): Int =
+        (read(ctx, acc, id)?.ok ?: 0) + (others(acc, id)?.ok ?: 0)
+
     fun stallsPerStart(ctx: Context, acc: Account, id: String): Float {
         val mine = read(ctx, acc, id)
         val g = others(acc, id)

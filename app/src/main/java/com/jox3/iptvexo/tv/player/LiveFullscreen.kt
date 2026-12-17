@@ -188,7 +188,8 @@ internal val PanelBrush = Brush.horizontalGradient(listOf(Color(0xB3070A0F), Col
  */
 @Composable
 fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
-    val ch = live.current ?: return
+    // Pasando canales seguidos: se muestra el que se va a poner (se conecta cuando se detiene)
+    val ch = live.zapTarget ?: live.current ?: return
     val cabina = com.jox3.iptvexo.AppMode.live
     var more by remember { mutableStateOf(false) }   // Cabina: "Más" muestra el resto de botones
     val ctx = androidx.compose.ui.platform.LocalContext.current

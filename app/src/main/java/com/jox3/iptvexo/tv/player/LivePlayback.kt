@@ -188,6 +188,7 @@ class LivePlayback(private val context: Context, private val repo: TvRepo) {
     /** Reproduce el canal (en la vista previa, o en pantalla completa si ya lo está). */
     fun play(ch: Channel, list: List<Channel>, groupName: String) {
         com.jox3.iptvexo.CrashReporter.crumb("En vivo: " + ch.name)
+        main.removeCallbacks(zapRunnable); zapTarget = null
         gaveUp = false
         beforePlay()
         channels = list
@@ -233,12 +234,28 @@ class LivePlayback(private val context: Context, private val repo: TvRepo) {
 
     fun exitFullscreen() { fullscreen = false }
 
+    /**
+     * Pasando canales con ▲▼ varias veces seguidas: se muestra cada canal (nombre, logo, guía)
+     * pero solo se conecta al que se queda quieto. Así no se abre y cierra una conexión por
+     * cada canal que se salta (el servidor no se satura y el canal final abre antes).
+     */
+    var zapTarget by mutableStateOf<Channel?>(null); private set
+    private var lastZapAt = 0L
+    private val zapRunnable = Runnable { zapTarget?.let { t -> zapTarget = null; play(t, channels, group) } }
+
     /** Canal siguiente (+1) o anterior (-1) de la lista actual. */
     fun zap(dir: Int) {
         val list = channels
         if (list.isEmpty()) return
-        val i = list.indexOfFirst { it.id == current?.id }.coerceAtLeast(0)
-        play(list[(i + dir).mod(list.size)], list, group)
+        val now = android.os.SystemClock.elapsedRealtime()
+        val rapid = now - lastZapAt < 700
+        lastZapAt = now
+        val i = list.indexOfFirst { it.id == (zapTarget ?: current)?.id }.coerceAtLeast(0)
+        val target = list[(i + dir).mod(list.size)]
+        main.removeCallbacks(zapRunnable)
+        if (!rapid) { zapTarget = null; play(target, list, group); return }
+        zapTarget = target
+        main.postDelayed(zapRunnable, 400)
     }
 
     fun playIndex(i: Int) { channels.getOrNull(i)?.let { play(it, channels, group) } }
@@ -251,6 +268,7 @@ class LivePlayback(private val context: Context, private val repo: TvRepo) {
         main.removeCallbacks(retryRunnable)
         main.removeCallbacks(stallRunnable)
         main.removeCallbacks(reloadRunnable)
+        main.removeCallbacks(zapRunnable); zapTarget = null
         watchJob?.cancel()
         exo?.stop()
         exo?.clearMediaItems()
@@ -447,7 +465,7 @@ class LivePlayback(private val context: Context, private val repo: TvRepo) {
         srcId = b?.id ?: ch.id
         srcT0 = android.os.SystemClock.elapsedRealtime()
         srcReady = false
-        cushion.reset(Stability.stallsPerStart(context, srcAcc!!, srcId))
+        cushion.reset(Stability.stallsPerStart(context, srcAcc!!, srcId), Stability.goodStarts(context, srcAcc!!, srcId) >= 3)
         playingUrl = url
         playingMime = mime
         quality = ""
