@@ -371,8 +371,8 @@ fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
     ) {
         // JOX3 En Vivo: estilo "Cabina" (tablero tipo HUD sobre el canal), con el marcador dentro
         val score = if (cabina) rememberMatch(repo, ch) else null
-        if (cabina && bars && !(panelOpen && (option == Opt.Info || option == Opt.What))) {
-            CabinaHud(live, repo, ch, index, showZap = option == null, score = score)
+        if (cabina && bars) {
+            CabinaHud(live, repo, ch, index, showZap = option == null, score = score, withGuide = option != null)
         } else if (cabina && score != null) GoalCard(score) else if (bars) {
             // ── Arriba: franja delgada con lo del CANAL (cuál es, calidad, hora) ──
             TopStrip(live, ch, index, repo, withGuide = option != null)
@@ -382,7 +382,11 @@ fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
         val o = option
         if (bars && o != null && o.panel() && panelOpen) {
             Box(
-                (if (!cabina)
+                (if (cabina)
+                    Modifier.align(Alignment.TopStart).padding(start = 28.dp, top = CABINA_TOP, bottom = CABINA_BOTTOM)
+                        .then(if (o == Opt.Info || o == Opt.What) Modifier.fillMaxWidth(0.6f) else Modifier.width(if (o == Opt.Channels) 420.dp else 360.dp))
+                        .fillMaxHeight().hud(16.dp)
+                else if (!cabina)
                     // JOX3 TV: entre la franja de arriba y la banda de abajo, pegado a la izquierda y
                     // siempre del mismo alto (Información y "¿Qué estoy viendo?" más anchos: traen más texto)
                     Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = PANEL_TOP, bottom = PANEL_BOTTOM)
@@ -460,9 +464,8 @@ fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
                             true
                         } else false
                     }
-                    .padding(start = 28.dp, end = 28.dp, top = 24.dp, bottom = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .padding(start = 28.dp, end = 28.dp, bottom = 22.dp)
+                    .hud(14.dp).padding(horizontal = 10.dp, vertical = 4.dp),
             ) {
                 OptionButtons(option = option, cabina = true, more = more, isFav = lib.isFavorite("live", ch.id),
                     resizeMode = live.resizeMode, optReqs = optReqs,
@@ -494,24 +497,24 @@ internal fun OptionTab(
     var focused by remember { mutableStateOf(false) }
     FocusSurface(
         onClick = onClick,
-        modifier = modifier.height(if (cabina) 54.dp else 48.dp)
+        modifier = modifier.height(48.dp)
             .zIndex(if (focused) 1f else 0f)
             .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocused() },
         shape = RoundedCornerShape(if (cabina) 12.dp else 12.dp),
-        focusedScale = if (cabina) 1.06f else 1.22f,
+        focusedScale = 1.22f,
         container = if (selected) (if (cabina) Color(0x2600E5FF) else Color(0x2E22C3EE)) else Color.Transparent,
         content = if (selected) (if (cabina) Neon else Jx.Accent) else Jx.TextSoft,
         focusedContainer = if (cabina) Neon else Jx.Accent,
         focusedContent = if (cabina) Color(0xFF04121A) else Jx.OnAccent,
         ring = false,
     ) {
-        if (!cabina && focused) Box(Modifier.matchParentSize().border(1.5.dp, Color.White, RoundedCornerShape(12.dp)))
-        Column(Modifier.fillMaxHeight().padding(horizontal = if (cabina) 14.dp else 7.dp), verticalArrangement = Arrangement.Center,
+        if (focused) Box(Modifier.matchParentSize().border(1.5.dp, Color.White, RoundedCornerShape(12.dp)))
+        Column(Modifier.fillMaxHeight().padding(horizontal = 7.dp), verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally) {
-            JxIcon(icon, if (cabina) 20.dp else 17.dp)
-            Text(label, style = if (cabina) Type.Small else Type.Small.copy(fontSize = 10.sp,
+            JxIcon(icon, 17.dp)
+            Text(label, style = Type.Small.copy(fontSize = 10.sp,
                     fontWeight = if (focused) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal),
-                maxLines = 1, modifier = Modifier.padding(top = if (cabina) 3.dp else 2.dp))
+                maxLines = 1, modifier = Modifier.padding(top = 2.dp))
         }
     }
 }
@@ -527,6 +530,9 @@ internal fun Clock() {
 /** Alto que dejan libre la franja de arriba y la banda de abajo (con botones) para los paneles. */
 private val PANEL_TOP = 150.dp
 private val PANEL_BOTTOM = 104.dp
+/** Lo mismo en JOX3 En Vivo (su franja es un poco más alta y puede traer el marcador). */
+private val CABINA_TOP = 172.dp
+private val CABINA_BOTTOM = 96.dp
 
 /**
  * Lo del PROGRAMA, en la banda de abajo.
@@ -622,15 +628,11 @@ private fun OptionButtons(
     option: Opt?, cabina: Boolean, more: Boolean, isFav: Boolean, resizeMode: Int,
     optReqs: Map<Opt, FocusRequester>, onFocused: (Opt) -> Unit, onClick: (Opt) -> Unit,
 ) {
-    val shown = when {
-        !cabina -> Opt.values().filter { it != Opt.More }
-        more -> CabinaMore
-        else -> CabinaMain
-    }
+    // Los 12 a la vista (sin "Más"). En la Cabina primero los que más se usan ahí.
+    val shown = if (!cabina) Opt.values().filter { it != Opt.More }
+        else (CabinaMain + CabinaMore).filter { it != Opt.More }.distinct()
     // JOX3 TV: los 12 botones a la vista, repartidos a lo ancho, dentro de la banda (sin fondo propio)
-    Row((if (cabina) Modifier.fillMaxWidth().hud(16.dp).padding(horizontal = 6.dp, vertical = 8.dp) else Modifier.fillMaxWidth().padding(vertical = 4.dp))
-        .then(if (cabina) Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()) else Modifier),
-        horizontalArrangement = if (cabina) Arrangement.SpaceEvenly else Arrangement.SpaceBetween) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         shown.forEach { opt ->
             OptionTab(
                 cabina = cabina,
@@ -1081,6 +1083,7 @@ private fun Modifier.hud(radius: androidx.compose.ui.unit.Dp = 12.dp) = this
 @Composable
 private fun androidx.compose.foundation.layout.BoxScope.CabinaHud(
     live: LivePlayback, repo: TvRepo, ch: Channel, index: Int, showZap: Boolean, score: MatchUi? = null,
+    withGuide: Boolean = false,
 ) {
     val pulse by androidx.compose.animation.core.rememberInfiniteTransition(label = "vivo").animateFloat(
         initialValue = 1f, targetValue = 0.25f, label = "punto",
@@ -1095,37 +1098,34 @@ private fun androidx.compose.foundation.layout.BoxScope.CabinaHud(
     // Marco de neón
     Box(Modifier.matchParentSize().padding(8.dp).border(1.dp, Neon.copy(alpha = 0.22f), RoundedCornerShape(10.dp)))
 
-    // Arriba a la izquierda: canal (y, si pasa un partido, su marcador debajo)
-    Column(Modifier.align(Alignment.TopStart).padding(start = 28.dp, top = 22.dp).hud(14.dp)
-        .padding(horizontal = 14.dp, vertical = 10.dp)) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(if (index >= 0) "%02d".format(index + 1) else "--", style = Type.Hero, color = Neon)
-        RemoteImage(ch.logo, ch.name, Modifier.size(width = 58.dp, height = 40.dp).clip(RoundedCornerShape(8.dp))
-            .background(Color(0x22FFFFFF)).padding(3.dp), scale = ContentScale.Fit)
-        Column(Modifier.widthIn(max = 380.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    // Arriba: UNA franja de lado a lado. Izquierda: número, logo, canal, EN VIVO y categoría.
+    // Derecha (pegado al borde): calidad/respaldo y hora. Con OK trae debajo lo que dan; si pasa
+    // un partido, su marcador.
+    Column(Modifier.align(Alignment.TopStart).padding(start = 28.dp, end = 28.dp, top = 22.dp).fillMaxWidth().hud(14.dp)
+        .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = if (withGuide || score != null) 10.dp else 8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(if (index >= 0) "%02d".format(index + 1) else "--", style = Type.H1, color = Neon)
+            RemoteImage(ch.logo, ch.name, Modifier.size(width = 50.dp, height = 34.dp).clip(RoundedCornerShape(8.dp))
+                .background(Color(0x22FFFFFF)).padding(3.dp), scale = ContentScale.Fit)
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(ch.name, style = Type.H2, color = Jx.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(9.dp).graphicsLayer { alpha = pulse }.background(Jx.Live, androidx.compose.foundation.shape.CircleShape))
                     Text(" EN VIVO", style = Type.Eyebrow, color = Jx.Live)
                 }
+                if (live.group.isNotBlank()) Text(live.group, style = Type.Small, color = Jx.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text(now?.label ?: live.group.ifBlank { "Sin guía" }, style = Type.Body, color = Jx.TextSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val sig = buildString {
+                if (live.quality.isNotEmpty()) append(live.quality)
+                if (live.backup != null) { if (isNotEmpty()) append(" · "); append("⇄ respaldo") }
+            }
+            if (sig.isNotEmpty()) Text(sig, style = Type.Small, color = Neon,
+                modifier = Modifier.background(Color(0x2200E5FF), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
+            Clock()
         }
-    }
-    if (score != null) ScoreRow(score)
-    }
-
-    // Arriba a la derecha: hora y señal
-    Column(Modifier.align(Alignment.TopEnd).padding(end = 28.dp, top = 22.dp).hud(14.dp)
-        .padding(horizontal = 14.dp, vertical = 8.dp), horizontalAlignment = Alignment.End) {
-        Clock()
-        val sig = buildString {
-            if (live.quality.isNotEmpty()) append(live.quality)
-            if (live.backup != null) { if (isNotEmpty()) append(" · "); append("⇄ respaldo") }
-        }.ifBlank { "señal en vivo" }
-        Text(sig, style = Type.Small, color = Neon)
+        if (withGuide) Box(Modifier.padding(start = 50.dp, top = 8.dp)) { EpgLines(ch, repo) }
+        if (score != null) Box(Modifier.padding(start = 50.dp, top = 6.dp)) { ScoreRow(score) }
     }
 
     // Abajo: anterior · avance del programa · siguiente
