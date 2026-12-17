@@ -29,11 +29,15 @@ class LiveCushion(private val d: DefaultLoadControl) : LoadControl {
     /** Segundos que se guardan después de una pegada (para mostrarlo en pantalla). */
     val cushionSec get() = (rebufferMs / 1000).toInt()
 
-    /** Nuevo canal o nueva señal: el colchón según lo que pasó antes con ella. */
-    fun reset(stallsPerStart: Float) {
+    /**
+     * Nuevo canal o nueva señal: el colchón según lo que pasó antes con ella.
+     * [provenGood]: arrancó bien varias veces y casi nunca se pega → arranca con 1 s (cambio de canal más rápido).
+     */
+    fun reset(stallsPerStart: Float, provenGood: Boolean = false) {
         when {
             stallsPerStart >= 3f -> { startMs = 4_000; rebufferMs = 8_000 }
             stallsPerStart >= 1f -> { startMs = 2_500; rebufferMs = 5_000 }
+            provenGood && stallsPerStart < 0.25f -> { startMs = 1_000; rebufferMs = 3_000 }
             else -> { startMs = 1_500; rebufferMs = 3_000 }
         }
     }
