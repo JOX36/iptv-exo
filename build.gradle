@@ -13,6 +13,9 @@ buildscript {
 allprojects {
     repositories {
         google()
+        // Copia oficial de Maven Central en Google Cloud: Maven Central a veces responde
+        // "429 demasiadas peticiones" a GitHub Actions y la compilación fallaba sin razón
+        maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }
         mavenCentral()
     }
 }
