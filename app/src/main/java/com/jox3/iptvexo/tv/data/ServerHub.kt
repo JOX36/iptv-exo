@@ -88,7 +88,7 @@ object ServerHub {
      * Cuánto está corrida la lista [mine] frente a [ref] (ms que hay que sumarle a [mine]): se busca un
      * mismo programa en las dos, el más cercano a ahora. null = no tienen programas en común.
      */
-    private fun offsetAgainst(mine: List<EpgItem>, ref: List<EpgItem>, now: Long): Long? {
+    internal fun offsetAgainst(mine: List<EpgItem>, ref: List<EpgItem>, now: Long): Long? {
         var bestD: Long? = null
         var bestDist = Long.MAX_VALUE
         for (r in ref) {
