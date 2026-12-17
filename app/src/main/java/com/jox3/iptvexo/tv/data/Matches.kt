@@ -164,15 +164,16 @@ object Matches {
     // ── Marcadores ──
 
     // Con ?dates= ESPN trae los de ese día; sin él, en ligas sin partido hoy trae la última fecha jugada (días atrás)
-    // "_" cambia cada 15 s: así la red de ESPN (CDN) no entrega un marcador guardado de hace minutos
-    private fun url(slug: String) = "https://site.api.espn.com/apis/site/v2/sports/soccer/$slug/scoreboard?lang=es&region=co&dates=" +
-        SimpleDateFormat("yyyyMMdd", Locale.ROOT).format(Date()) + "&_=" + (System.currentTimeMillis() / 15_000)
+    // "_" cambia cada 15 s: así la red de ESPN (CDN) no entrega un marcador guardado de hace minutos.
+    // Con [fresh] (el marcador del partido que se está viendo) cambia en cada pedido: siempre lo último.
+    private fun url(slug: String, fresh: Boolean = false) = "https://site.api.espn.com/apis/site/v2/sports/soccer/$slug/scoreboard?lang=es&region=co&dates=" +
+        SimpleDateFormat("yyyyMMdd", Locale.ROOT).format(Date()) + "&_=" + (if (fresh) System.currentTimeMillis() else System.currentTimeMillis() / 15_000)
 
     /** Cada cuánto se refresca el marcador: rápido si hay partidos en juego. */
     fun refreshEvery(): Long = if (today.value.any { it.live }) 25_000 else 60_000
 
-    private fun fetch(l: League): List<Match> {
-        val req = okhttp3.Request.Builder().url(url(l.slug)).header("User-Agent", "Mozilla/5.0 (Linux; Android) JOX3TV")
+    private fun fetch(l: League, fresh: Boolean = false): List<Match> {
+        val req = okhttp3.Request.Builder().url(url(l.slug, fresh)).header("User-Agent", "Mozilla/5.0 (Linux; Android) JOX3TV")
             .header("Cache-Control", "no-cache").header("Pragma", "no-cache").build()
         val body = com.jox3.iptvexo.NetClient.api().newCall(req).execute().use { r ->
             if (!r.isSuccessful) throw java.io.IOException("HTTP ${r.code}")
@@ -308,7 +309,7 @@ object Matches {
 
     /** Vuelve a pedir solo la liga de un partido (para el marcador de la Cabina). */
     suspend fun refresh(m: Match): Match? = withContext(Dispatchers.IO) {
-        runCatching { fetch(m.league) }.getOrNull()?.firstOrNull { it.id == m.id }
+        runCatching { fetch(m.league, fresh = true) }.getOrNull()?.firstOrNull { it.id == m.id }
     }?.also { fresh -> today.value = today.value.map { if (it.id == fresh.id) fresh else it } }
 
     // ── Encontrar el canal ──

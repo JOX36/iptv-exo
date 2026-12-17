@@ -1097,7 +1097,9 @@ private fun rememberMatch(repo: TvRepo, ch: Channel): MatchUi {
         var m = runCatching { com.jox3.iptvexo.tv.data.Matches.forChannel(repo, ch) }.getOrNull() ?: return@LaunchedEffect
         match = m
         while (!m.over) {
-            delay(20_000)   // marcador con menos de ~30 s de atraso
+            // En juego: cada 8 s (el gol aparece apenas ESPN lo registra). Antes de empezar o en el
+            // entretiempo no hace falta tan seguido.
+            delay(if (m.live) 8_000 else 30_000)
             val f = runCatching { com.jox3.iptvexo.tv.data.Matches.refresh(m) }.getOrNull() ?: continue
             if (f.home.score != m.home.score || f.away.score != m.away.score) {
                 goal = "¡GOL!"; scorer = f.lastGoal
