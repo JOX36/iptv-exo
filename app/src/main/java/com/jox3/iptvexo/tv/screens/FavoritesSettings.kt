@@ -249,6 +249,13 @@ fun SettingsScreen(repo: TvRepo, host: TvHost, account: Account, onLogout: () ->
             }, Modifier.fillMaxWidth())
             Text("Cambia la frecuencia de la TV (24, 25, 50, 60 Hz) a la de cada película para que se vea fluida. " +
                 "Al empezar, la pantalla puede quedar negra un segundo.", style = Type.Small, color = Jx.Faint)
+            // Video por túnel (experimental)
+            var tunnel by remember { mutableStateOf(com.jox3.iptvexo.tv.GoogleTv.tunnelEnabled(sctx)) }
+            ActionButton("Video por túnel: " + if (tunnel) "Sí" else "No", {
+                tunnel = !tunnel; com.jox3.iptvexo.tv.GoogleTv.setTunnel(sctx, tunnel)
+            }, Modifier.fillMaxWidth())
+            Text("El video y el sonido van directo al chip de la TV: menos trabajo para el equipo y la imagen va más pareja. " +
+                "Aplica al abrir el siguiente video. Si algo se ve negro o sin sonido, desactívalo.", style = Type.Small, color = Jx.Faint)
             // Diagnóstico: qué se publicó en la pantalla de inicio de la TV
             Text("INICIO DE LA TV", style = Type.Eyebrow, color = Jx.Muted, modifier = Modifier.padding(top = 6.dp))
             Text("Inicio del equipo: " + com.jox3.iptvexo.tv.GoogleTv.homeLauncher(sctx), style = Type.Small, color = Jx.TextSoft)

@@ -314,6 +314,10 @@ class LivePlayback(private val context: Context, private val repo: TvRepo) {
                 )
                 .setEnableDecoderFallback(true)
         )
+        .setTrackSelector(androidx.media3.exoplayer.trackselection.DefaultTrackSelector(context).also { ts ->
+            // Video por túnel (si está activado en Ajustes y el equipo lo permite; si no, Media3 lo ignora)
+            ts.setParameters(ts.buildUponParameters().setTunnelingEnabled(com.jox3.iptvexo.tv.GoogleTv.tunnelEnabled(context)))
+        })
         // Arranque rápido (1,5 s) y colchón amplio contra cortes; si el canal se pega, se agranda solo
         .setLoadControl(cushion)
         .setAudioAttributes(
@@ -550,10 +554,13 @@ class LivePlayback(private val context: Context, private val repo: TvRepo) {
                 h >= 700 -> "720p"
                 h > 0 -> "${h}p"
                 else -> ""
-            }
+            } + if (exo?.videoFormat.isHdr()) " · HDR" else ""
         }
 
-        override fun onTracksChanged(tracks: Tracks) { tracksVersion++ }
+        override fun onTracksChanged(tracks: Tracks) {
+            tracksVersion++
+            if (exo?.videoFormat.isHdr() && quality.isNotEmpty() && !quality.endsWith("HDR")) quality += " · HDR"
+        }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) { playingNow = isPlaying }
     }

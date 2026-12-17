@@ -224,6 +224,10 @@ object GoogleTv {
     fun afrEnabled(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("afr", false)
     fun setAfr(ctx: Context, on: Boolean) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("afr", on).apply()
 
+    /** Video por túnel: el video y el sonido van directo al chip de la TV (menos procesador). Experimental. */
+    fun tunnelEnabled(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("tunnel", false)
+    fun setTunnel(ctx: Context, on: Boolean) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("tunnel", on).apply()
+
     private var afrApplied = false
 
     /**
