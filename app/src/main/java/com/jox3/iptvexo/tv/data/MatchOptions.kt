@@ -4,6 +4,9 @@ import android.content.Context
 import com.jox3.iptvexo.tv.player.Failover
 import com.jox3.iptvexo.tv.player.Stability
 
+// Expresiones compiladas una sola vez (antes se compilaban en cada llamada: gastaban memoria en el TV box)
+private val RX_MATCHOPTIONS_1 = Regex("\\s*\\(.*\\)")
+
 /**
  * Opciones de canal de un partido, las mismas en el celular y en el TV box:
  * primero las de tu servidor (la guía lo confirma → programación de Colombia → otros países,
@@ -66,5 +69,5 @@ object MatchOptions {
     }
 
     /** Nombre del canal para buscarlo: sin lo que va entre paréntesis. */
-    fun searchName(n: String) = n.replace(Regex("\\s*\\(.*\\)"), "").trim()
+    fun searchName(n: String) = n.replace(RX_MATCHOPTIONS_1, "").trim()
 }

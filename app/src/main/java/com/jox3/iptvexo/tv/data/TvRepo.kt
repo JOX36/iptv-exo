@@ -9,6 +9,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.withPermit
 import java.text.Normalizer
 
+// Expresiones compiladas una sola vez (antes se compilaban en cada llamada: gastaban memoria en el TV box)
+private val RX_TVREPO_1 = Regex("\\(\\d{4}\\)|\\[[^\\]]*\\]")
+private val RX_TVREPO_2 = Regex("\\s+")
+private val RX_TVREPO_3 = Regex("(\\s+(parte|part|capitulo|chapter))?\\s+(\\d+|i{1,3}|iv|v|vi{1,3})$")
+private val RX_TVREPO_4 = Regex("\\[[^\\]]*\\]")
+private val RX_TVREPO_5 = Regex("[^a-z0-9]+")
+private val RX_TVREPO_6 = Regex("\\b(4k|uhd|fhd|hd|sd|latino|castellano|subtitulado|dual|19\\d\\d|20\\d\\d)\\b")
+
 /**
  * Datos de la cuenta activa con caché en memoria: cada categoría se pide al
  * servidor una sola vez por sesión, y la guía (EPG) se guarda 5 minutos.
@@ -458,7 +466,7 @@ class TvRepo(private val context: android.content.Context, val api: XtreamApi, v
 
     /** Comienzo del título que identifica la saga: "harry potter", "rapidos y furiosos", "matchbox". */
     private fun sagaKey(name: String): String {
-        var n = normalize(name).replace(Regex("\\(\\d{4}\\)|\\[[^\\]]*\\]"), " ").replace(Regex("\\s+"), " ").trim()
+        var n = normalize(name).replace(RX_TVREPO_1, " ").replace(RX_TVREPO_2, " ").trim()
         val colon = n.indexOf(':')
         n = if (colon >= 4) n.substring(0, colon) else {
             val words = n.split(' ')
@@ -472,7 +480,7 @@ class TvRepo(private val context: android.content.Context, val api: XtreamApi, v
             keep.joinToString(" ")
         }
         // Sin números ni romanos al final ("2", "III", "parte 1")
-        return n.replace(Regex("(\\s+(parte|part|capitulo|chapter))?\\s+(\\d+|i{1,3}|iv|v|vi{1,3})$"), "").trim()
+        return n.replace(RX_TVREPO_3, "").trim()
     }
 
     /** Películas recientes de la cuenta (para el inicio). */
@@ -506,9 +514,9 @@ class TvRepo(private val context: android.content.Context, val api: XtreamApi, v
         const val AI_GUIDE = "__ai"
         /** Título sin año ni etiquetas ([4K], (2023)…): para reconocer copias de la misma película. */
         fun titleKey(name: String): String =
-            normalize(name).replace(Regex("\\[[^\\]]*\\]"), " ").replace(Regex("[^a-z0-9]+"), " ")
-                .replace(Regex("\\b(4k|uhd|fhd|hd|sd|latino|castellano|subtitulado|dual|19\\d\\d|20\\d\\d)\\b"), " ")
-                .replace(Regex("\\s+"), " ").trim()
+            normalize(name).replace(RX_TVREPO_4, " ").replace(RX_TVREPO_5, " ")
+                .replace(RX_TVREPO_6, " ")
+                .replace(RX_TVREPO_2, " ").trim()
 
         /** Texto sin tildes y en minúsculas, para buscar "accion" y encontrar "Acción". */
         private val MARKS = Regex("\\p{Mn}+")

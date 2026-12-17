@@ -16,6 +16,15 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.zip.GZIPInputStream
 
+// Expresiones compiladas una sola vez (antes se compilaban en cada llamada: gastaban memoria en el TV box)
+private val RX_EXTERNALEPG_1 = Regex("[A-Z0-9_]{2,20}")
+private val RX_EXTERNALEPG_2 = Regex("\\([^)]*\\)")
+private val RX_EXTERNALEPG_3 = Regex("\\.[a-z]{2,6}$")
+private val RX_EXTERNALEPG_4 = Regex("\\p{M}+")
+private val RX_EXTERNALEPG_5 = Regex("\\([^)]*\\)|\\[[^]]*]")
+private val RX_EXTERNALEPG_6 = Regex("[^a-z0-9]+")
+private val RX_EXTERNALEPG_7 = Regex("(?i)^e\\s*")
+
 /**
  * Guía de programación sacada de internet (XMLTV) para los canales cuyo servidor no la trae.
  * Traída tal cual de JOX3 Verifier (mismo emparejamiento de canales), con la descarga
@@ -98,7 +107,7 @@ object ExternalEpg {
      */
     fun ensure(ctx: Context, codes: List<String>, onReady: (() -> Unit)? = null) {
         val app = ctx.applicationContext
-        val want = codes.map { it.trim().uppercase(Locale.ROOT) }.filter { it.matches(Regex("[A-Z0-9_]{2,20}")) }.distinct()
+        val want = codes.map { it.trim().uppercase(Locale.ROOT) }.filter { it.matches(RX_EXTERNALEPG_1) }.distinct()
         if (want.isEmpty()) return
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("codes", want.joinToString(",")).apply()
         var callNow = false
@@ -322,17 +331,17 @@ object ExternalEpg {
 
     /** "DSPORTS.+.HD(DTS+HD).co" → "DSPORTS + HD" */
     private fun idFormName(id: String): String {
-        var s = id.replace(Regex("\\([^)]*\\)"), " ")
+        var s = id.replace(RX_EXTERNALEPG_2, " ")
         // Sufijo de la fuente: ".co", ".ec", ".dtvsp"…
-        s = s.replace(Regex("\\.[a-z]{2,6}$"), "")
+        s = s.replace(RX_EXTERNALEPG_3, "")
         return s.replace('.', ' ').replace('_', ' ')
     }
 
     private fun tokens(name: String): List<String> {
-        var s = Normalizer.normalize(name.lowercase(Locale.ROOT), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
-        s = s.replace(Regex("\\([^)]*\\)|\\[[^]]*]"), " ")
+        var s = Normalizer.normalize(name.lowercase(Locale.ROOT), Normalizer.Form.NFD).replace(RX_EXTERNALEPG_4, "")
+        s = s.replace(RX_EXTERNALEPG_5, " ")
         s = s.replace("&amp;", "&").replace("+", " plus ")
-        val t = s.split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }.toMutableList()
+        val t = s.split(RX_EXTERNALEPG_6).filter { it.isNotEmpty() }.toMutableList()
         // Prefijos de país y números de orden al principio ("01 • WIN+ FÚTBOL", "CO 12 Caracol")
         while (t.size > 1 && (t[0] in PREFIX || (t[0].all { it.isDigit() } && t[0].length <= 3 && t.size > 2))) t.removeAt(0)
         // "01 WIN SPORTS" con dos palabras: también se quita el número
@@ -585,7 +594,7 @@ object ExternalEpg {
      */
     fun findPrograms(terms: List<String>, fromSec: Long, toSec: Long, limit: Int = 12): List<Pair<Chan, Prog>> {
         fun fold(x: String) = java.text.Normalizer.normalize(x.lowercase(Locale.ROOT), java.text.Normalizer.Form.NFD)
-            .replace(Regex("\\p{M}+"), "")
+            .replace(RX_EXTERNALEPG_4, "")
         val ts = terms.map { fold(it).trim() }.filter { it.length >= 3 }.distinct()
         if (ts.isEmpty()) return emptyList()
         class F(val c: Chan, val p: Prog, val n: Int)
@@ -620,7 +629,7 @@ object ExternalEpg {
         }
         val m = Regex("(?i)s\\s*(\\d+)\\s*[ .:-]?\\s*e\\s*(\\d+)").find(raw)
         if (m != null) return "T${m.groupValues[1].toInt()} E${m.groupValues[2].toInt()}"
-        return raw.replace(Regex("(?i)^e\\s*"), "E").take(12)
+        return raw.replace(RX_EXTERNALEPG_7, "E").take(12)
     }
 
     /** País al principio del nombre ("MX | Azteca 7" → "MX") para preferir esa guía. */
