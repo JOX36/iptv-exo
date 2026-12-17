@@ -167,15 +167,7 @@ class PhoneActivity : ComponentActivity() {
         runCatching { com.google.android.gms.cast.framework.CastContext.getSharedInstance(this) }
         com.jox3.iptvexo.tv.data.Downloads.resumePending(this)
 
-        Coil.setImageLoader(
-            ImageLoader.Builder(applicationContext)
-                .okHttpClient(com.jox3.iptvexo.tv.data.ChannelLogos.imageClient(NetClient.api()))
-                .crossfade(160)
-                .respectCacheHeaders(false)
-                .memoryCache { MemoryCache.Builder(applicationContext).maxSizePercent(0.20).build() }
-                .diskCache { DiskCache.Builder().directory(cacheDir.resolve("images")).maxSizeBytes(150L * 1024 * 1024).build() }
-                .build()
-        )
+        com.jox3.iptvexo.ImageSetup.install(this, memPercent = 0.20, crossfadeMs = 160)
 
         updater = Updater(this)
         updater.checkOnStartup()
