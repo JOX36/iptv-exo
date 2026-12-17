@@ -1,0 +1,11 @@
+# Perfil de arranque de JOX3 (Baseline Profile).
+# Le dice a Android qué código de la app conviene dejar compilado de antemano: así abre
+# más rápido y las listas se mueven más fluido desde la primera vez (sin "calentar").
+# Las librerías (Compose, Media3, Coil…) traen su propio perfil; profileinstaller lo instala
+# también en las apps que no vienen de la Play Store, como esta.
+
+# Toda la interfaz de TV y celular, y lo que se usa al abrir (datos, reproductor)
+HSPLcom/jox3/iptvexo/*;->**(**)**
+HSPLcom/jox3/iptvexo/tv/**;->**(**)**
+HSPLcom/jox3/iptvexo/phone/**;->**(**)**
+Lcom/jox3/iptvexo/**;

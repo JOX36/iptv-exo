@@ -121,6 +121,9 @@ dependencies {
     implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
     // Pantalla de inicio oficial (Android 12+, compatible hacia atrás)
     implementation 'androidx.core:core-splashscreen:1.0.1'
+    // Perfil de arranque (baseline-prof.txt): Android compila de antemano lo que más se usa.
+    // Necesario porque la app se instala por APK y no desde la Play Store.
+    implementation 'androidx.profileinstaller:profileinstaller:1.3.1'
     // Android TV: "Seguir viendo" y canal propio en la pantalla de inicio
     implementation 'androidx.tvprovider:tvprovider:1.0.0'
 
