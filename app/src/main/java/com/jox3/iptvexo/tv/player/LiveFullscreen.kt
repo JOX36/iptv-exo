@@ -261,6 +261,30 @@ fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
         // El foco se mueve en el siguiente cuadro, cuando la barra ya existe
     }
 
+    /** OK sobre un botón de opciones (mismo comportamiento en JOX3 TV y en la Cabina). */
+    fun onOptClick(opt: Opt) {
+        when (opt) {
+            Opt.Favorite -> lib.toggleFavorite(SavedItem("live", ch.id, ch.name, ch.logo, categoryId = ch.categoryId))
+            Opt.Reload -> live.reload()
+            Opt.More -> { more = !more; option = if (more) CabinaMore[1] else Opt.More; focusOptTick++ }
+            Opt.Programs -> if (cabina) { panelOpen = true; pendingPanelFocus = true } else openGrid()
+            Opt.Restart -> {
+                val now = System.currentTimeMillis()
+                val cur = repo.cachedEpg(ch)?.firstOrNull { now in it.start until it.end }
+                val msg = when {
+                    ch.archiveDays <= 0 -> "Este canal no guarda programas pasados en tu servidor, así que no se puede ver desde el inicio. Busca los canales con ⏪."
+                    cur == null -> "No encuentro qué programa dan ahora en la guía de este canal."
+                    !repo.canCatchup(ch, cur) -> "El programa acaba de empezar. Prueba en un minuto."
+                    else -> null
+                }
+                if (msg != null) android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_LONG).show()
+                else com.jox3.iptvexo.tv.PlayerLauncher.current?.playCatchup(ch, cur!!)
+            }
+            // OK abre el panel y entra en él
+            else -> { panelOpen = true; pendingPanelFocus = true }
+        }
+    }
+
     // Número de canal escrito con el control
     var digits by remember { mutableStateOf("") }
     LaunchedEffect(digits) {
@@ -349,51 +373,26 @@ fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
         val score = if (cabina) rememberMatch(repo, ch) else null
         if (cabina && bars && !(panelOpen && (option == Opt.Info || option == Opt.What))) {
             CabinaHud(live, repo, ch, index, showZap = option == null, score = score)
-        } else if (cabina && score != null) GoalCard(score) else if (bars && !(panelOpen && (option == Opt.Info || option == Opt.What))) {
-            // ── Arriba: canal + guía (con Información abierta, el panel ya trae todo) ──
-            Column(
-                Modifier.padding(start = 40.dp, end = 40.dp, top = 22.dp).fillMaxWidth()
-                    .glass(18.dp).padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 14.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Text(if (index >= 0) "${index + 1}" else "", style = Type.H1, color = Jx.Accent)
-                    RemoteImage(ch.logo, ch.name, Modifier.size(46.dp).clip(RoundedCornerShape(10.dp)), scale = ContentScale.Fit)
-                    Column(Modifier.weight(1f)) {
-                        Text(ch.name, style = Type.H2, color = Jx.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (live.group.isNotBlank()) Text(live.group, style = Type.Small, color = Jx.Muted, maxLines = 1)
-                    }
-                    Text("EN VIVO", style = Type.Eyebrow, color = Color.White,
-                        modifier = Modifier.background(Jx.Live, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
-                    if (live.quality.isNotEmpty()) {
-                        Text(live.quality, style = Type.Small, color = Jx.Accent,
-                            modifier = Modifier.background(Color(0x33081626), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
-                    }
-                    // Señal de respaldo en uso (cambió sola porque la original falló)
-                    live.backup?.let { b ->
-                        val all = com.jox3.iptvexo.tv.data.AccountStore(androidx.compose.ui.platform.LocalContext.current).all()
-                        Text("⇄ Respaldo · " + com.jox3.iptvexo.tv.data.ServerHub.letter(all, b.account), style = Type.Small, color = Jx.Text,
-                            modifier = Modifier.background(Color(0x55FFB020), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
-                    }
-                    Clock()
-                }
-                EpgLines(ch, repo)
-            }
+        } else if (cabina && score != null) GoalCard(score) else if (bars) {
+            // ── Arriba: franja delgada con lo del CANAL (cuál es, calidad, hora) ──
+            TopStrip(live, ch, index)
         }
 
         // ── Panel de la opción enfocada (translúcido, encima del video) ──
         val o = option
         if (bars && o != null && o.panel() && panelOpen) {
             Box(
-                (if (o == Opt.Info || o == Opt.What)
-                    // Información y "¿Qué estoy viendo?": toda la altura (de arriba hasta la barra de opciones)
-                    Modifier.align(Alignment.TopStart).padding(bottom = 96.dp).fillMaxWidth(0.66f).fillMaxHeight()
+                (if (!cabina)
+                    // JOX3 TV: entre la franja de arriba y la banda de abajo, pegado a la izquierda y
+                    // siempre del mismo alto (Información y "¿Qué estoy viendo?" más anchos: traen más texto)
+                    Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = PANEL_TOP, bottom = PANEL_BOTTOM)
+                        .then(if (o == Opt.Info || o == Opt.What) Modifier.fillMaxWidth(0.6f) else Modifier.width(if (o == Opt.Channels) 400.dp else 340.dp))
+                        .fillMaxHeight()
                 else if (cabina)
                     // Cabina: paneles a la derecha, con borde neón (el partido se sigue viendo en el centro)
                     Modifier.align(Alignment.TopEnd).padding(top = 92.dp, bottom = 112.dp, end = 28.dp)
                         .width(if (o == Opt.Channels) 420.dp else 400.dp).fillMaxHeight().hud(16.dp)
-                else Modifier.align(Alignment.BottomStart).padding(bottom = 96.dp)
-                    .width(if (o == Opt.Channels) 400.dp else 340.dp)
-                    .fillMaxHeight(if (o == Opt.Channels) 0.72f else 0.5f))
+                else Modifier)
                     .onFocusChanged { inPanel = it.hasFocus }
                     // Al salir del panel hacia abajo se vuelve a SU opción (no a la más cercana);
                     // por los costados o arriba no se sale.
@@ -423,9 +422,35 @@ fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
             }
         }
 
-        // ── Abajo: barra de opciones ──
-        if (bars && option != null) {
-            val isFav = lib.isFavorite("live", ch.id)
+        // ── Abajo (JOX3 TV): banda del PROGRAMA. Al entrar: ahora, avance y después.
+        //    Con OK: el programa en una línea y, debajo, los 12 botones (la misma pieza que crece) ──
+        if (!cabina && bars) {
+            Column(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                    .padding(start = 24.dp, end = 24.dp, bottom = 16.dp)
+                    // ▲ sobre un botón con panel lo abre y entra en él (si el panel aún no está abierto)
+                    .onPreviewKeyEvent { ev ->
+                        val k = ev.nativeKeyEvent.keyCode
+                        if (k == AndroidKey.KEYCODE_DPAD_UP && option != null && !panelOpen && option?.panel() == true) {
+                            if (ev.type == KeyEventType.KeyDown) { panelOpen = true; pendingPanelFocus = true }
+                            true
+                        } else false
+                    }
+                    .glass(18.dp)
+                    .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = if (option != null) 6.dp else 12.dp),
+            ) {
+                EpgLines(ch, repo, compact = option != null)
+                if (option != null) {
+                    Box(Modifier.padding(top = 8.dp, bottom = 6.dp).fillMaxWidth().height(1.dp).background(Color(0x14FFFFFF)))
+                    OptionButtons(option = option, cabina = false, more = false, isFav = lib.isFavorite("live", ch.id),
+                        resizeMode = live.resizeMode, optReqs = optReqs,
+                        onFocused = { option = it }, onClick = { onOptClick(it) })
+                }
+            }
+        }
+
+        // ── Abajo (JOX3 En Vivo · Cabina): su barra de opciones ──
+        if (cabina && bars && option != null) {
             Column(
                 Modifier.align(Alignment.BottomStart).fillMaxWidth()
                     // ▲ sobre un botón con panel lo abre y entra en él (si el panel aún no está abierto)
@@ -436,74 +461,13 @@ fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
                             true
                         } else false
                     }
-                    .then(if (cabina) Modifier else Modifier.background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000)))))
-                    .padding(start = if (cabina) 28.dp else 24.dp, end = if (cabina) 28.dp else 24.dp, top = 24.dp, bottom = if (cabina) 18.dp else 16.dp),
+                    .padding(start = 28.dp, end = 28.dp, top = 24.dp, bottom = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                val shown = when {
-                    !cabina -> Opt.values().filter { it != Opt.More }
-                    more -> CabinaMore
-                    else -> CabinaMain
-                }
-                // JOX3 TV: los 12 botones a la vista, repartidos a lo ancho (sin deslizar)
-                Row((if (cabina) Modifier.fillMaxWidth().hud(16.dp) else Modifier.fillMaxWidth().glass(18.dp)).padding(horizontal = 6.dp, vertical = 8.dp)
-                    .then(if (cabina) Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()) else Modifier),
-                    horizontalArrangement = if (cabina) Arrangement.SpaceEvenly else Arrangement.SpaceBetween) {
-                    shown.forEach { opt ->
-                        OptionTab(
-                            cabina = cabina,
-                            label = when (opt) {
-                                Opt.Favorite -> if (isFav) "En favoritos" else "Favorito"
-                                Opt.Picture -> resizeLabel(live.resizeMode)
-                                Opt.More -> if (more) "◀ Volver" else "Más"
-                                else -> opt.label
-                            },
-                            icon = when (opt) {
-                                Opt.Channels -> R.drawable.tv_ic_list
-                                Opt.Audio -> R.drawable.ic_audio
-                                Opt.Subtitles -> R.drawable.ic_subs
-                                Opt.Picture -> R.drawable.ic_resize
-                                Opt.Favorite -> if (isFav) R.drawable.tv_ic_star_filled else R.drawable.tv_ic_star
-                                Opt.Reload -> R.drawable.tv_ic_restart
-                                Opt.Info -> R.drawable.tv_ic_info
-                                Opt.What -> R.drawable.ic_sparkles
-                                Opt.Guide -> R.drawable.tv_ic_check
-                                Opt.Programs -> R.drawable.ic_guide
-                                Opt.Record -> R.drawable.ic_record
-                                Opt.Restart -> R.drawable.tv_ic_restart
-                                Opt.More -> if (more) R.drawable.ic_back else R.drawable.ic_more
-                            },
-                            selected = option == opt,
-                            modifier = Modifier.focusRequester(optReqs.getValue(opt)),
-                            onFocused = { option = opt },
-                            onClick = {
-                                when (opt) {
-                                    Opt.Favorite -> lib.toggleFavorite(SavedItem("live", ch.id, ch.name, ch.logo, categoryId = ch.categoryId))
-                                    Opt.Reload -> live.reload()
-                                    Opt.More -> { more = !more; option = if (more) CabinaMore[1] else Opt.More; focusOptTick++ }
-                                    Opt.Programs -> if (cabina) { panelOpen = true; pendingPanelFocus = true } else openGrid()
-                                    Opt.Restart -> {
-                                        val now = System.currentTimeMillis()
-                                        val cur = repo.cachedEpg(ch)?.firstOrNull { now in it.start until it.end }
-                                        val msg = when {
-                                            ch.archiveDays <= 0 -> "Este canal no guarda programas pasados en tu servidor, así que no se puede ver desde el inicio. Busca los canales con ⏪."
-                                            cur == null -> "No encuentro qué programa dan ahora en la guía de este canal."
-                                            !repo.canCatchup(ch, cur) -> "El programa acaba de empezar. Prueba en un minuto."
-                                            else -> null
-                                        }
-                                        if (msg != null) android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_LONG).show()
-                                        else com.jox3.iptvexo.tv.PlayerLauncher.current?.playCatchup(ch, cur!!)
-                                    }
-                                    // OK abre el panel y entra en él
-                                    else -> { panelOpen = true; pendingPanelFocus = true }
-                                }
-                            },
-                        )
-                    }
-                }
-                if (!cabina) Text(if (panelOpen) "◀▶ opciones   ▲: entrar al panel   Atrás: cerrar" else "◀▶ elegir   OK o ▲: abrir   Atrás: ocultar",
-                style = Type.Small, color = Jx.Muted)
+                OptionButtons(option = option, cabina = true, more = more, isFav = lib.isFavorite("live", ch.id),
+                    resizeMode = live.resizeMode, optReqs = optReqs,
+                    onFocused = { option = it }, onClick = { onOptClick(it) })
             }
         }
 
@@ -561,9 +525,17 @@ internal fun Clock() {
     Text(hhmm(now), style = Type.H2, color = Jx.Text)
 }
 
-/** "AHORA 7:30–9:15  Título" + barra de avance + "DESPUÉS 9:15  Título". */
+/** Alto que dejan libre la franja de arriba y la banda de abajo (con botones) para los paneles. */
+private val PANEL_TOP = 72.dp
+private val PANEL_BOTTOM = 146.dp
+
+/**
+ * Lo del PROGRAMA, en la banda de abajo.
+ * Completo (al entrar): "AHORA 7:30–9:15 Título", avance con lo que queda y "DESPUÉS 9:15 Título".
+ * [compact] (con los botones abiertos): todo en una sola línea.
+ */
 @Composable
-private fun EpgLines(ch: Channel, repo: TvRepo) {
+private fun EpgLines(ch: Channel, repo: TvRepo, compact: Boolean = false) {
     val version by repo.epgVersion
     val epg by produceState<List<EpgItem>?>(repo.cachedEpg(ch), ch.id, version) {
         value = repo.epg(ch)
@@ -571,9 +543,26 @@ private fun EpgLines(ch: Channel, repo: TvRepo) {
         while (true) { delay(60_000); value = repo.epg(ch) }
     }
     val list = epg.orEmpty()
-    val now = repo.nowPlaying(list) ?: return
+    val now = repo.nowPlaying(list)
+    if (now == null) {
+        Text(if (epg == null) "Buscando la guía…" else "Sin guía de programación para este canal", style = Type.Small, color = Jx.Muted)
+        return
+    }
+    val left = ((now.end - System.currentTimeMillis()) / 60_000L).coerceAtLeast(0)
+    val leftTxt = if (left >= 60) "quedan ${left / 60} h ${left % 60}" else "quedan $left min"
+    if (compact) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("AHORA", style = Type.Eyebrow, color = Jx.Accent)
+            Text("${hhmm(now.start)} – ${hhmm(now.end)}", style = Type.Small, color = Jx.Muted)
+            Text(now.label, style = Type.Label, color = Jx.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false))
+            ThinProgress(now.progress(), Modifier.width(160.dp), height = 3.dp)
+            Text(leftTxt, style = Type.Small, color = Jx.Muted, maxLines = 1)
+        }
+        return
+    }
     val next = repo.nextAfter(list, now)
-    Column(Modifier.padding(start = 60.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("AHORA", style = Type.Eyebrow, color = Jx.Accent)
             Text("${hhmm(now.start)} – ${hhmm(now.end)}", style = Type.Small, color = Jx.Muted)
@@ -581,15 +570,91 @@ private fun EpgLines(ch: Channel, repo: TvRepo) {
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ThinProgress(now.progress(), Modifier.width(300.dp), height = 3.dp)
-            val left = ((now.end - System.currentTimeMillis()) / 60_000L).coerceAtLeast(0)
-            Text(if (left >= 60) "quedan ${left / 60} h ${left % 60}" else "quedan $left min", style = Type.Small, color = Jx.Muted)
-        }
-        if (next != null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("DESPUÉS", style = Type.Eyebrow, color = Jx.Muted)
+            Text(leftTxt, style = Type.Small, color = Jx.Muted)
+            if (next != null) {
+                Text("DESPUÉS", style = Type.Eyebrow, color = Jx.Muted, modifier = Modifier.padding(start = 14.dp))
                 Text(hhmm(next.start), style = Type.Small, color = Jx.Muted)
                 Text(next.label, style = Type.Small, color = Jx.TextSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+        }
+    }
+}
+
+/** Franja delgada de arriba (JOX3 TV): número, logo, canal y categoría · EN VIVO, calidad, respaldo y hora. */
+@Composable
+private fun TopStrip(live: LivePlayback, ch: Channel, index: Int) {
+    Row(
+        Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp).fillMaxWidth()
+            .glass(16.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (index >= 0) Text("${index + 1}", style = Type.H2, color = Jx.Accent)
+        RemoteImage(ch.logo, ch.name, Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)), scale = ContentScale.Fit)
+        Text(ch.name, style = Type.H2, color = Jx.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false))
+        Text(live.group, style = Type.Small, color = Jx.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f))
+        Text("EN VIVO", style = Type.Eyebrow, color = Color.White,
+            modifier = Modifier.background(Jx.Live, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
+        if (live.quality.isNotEmpty()) {
+            Text(live.quality, style = Type.Small, color = Jx.Accent,
+                modifier = Modifier.background(Color(0x33081626), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
+        }
+        // Señal de respaldo en uso (cambió sola porque la original falló)
+        live.backup?.let { b ->
+            val all = com.jox3.iptvexo.tv.data.AccountStore(androidx.compose.ui.platform.LocalContext.current).all()
+            Text("⇄ Respaldo · " + com.jox3.iptvexo.tv.data.ServerHub.letter(all, b.account), style = Type.Small, color = Jx.Text,
+                modifier = Modifier.background(Color(0x55FFB020), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
+        }
+        Clock()
+    }
+}
+
+/** Los botones de opciones (12 en JOX3 TV; en la Cabina los principales y "Más"). */
+@Composable
+private fun OptionButtons(
+    option: Opt?, cabina: Boolean, more: Boolean, isFav: Boolean, resizeMode: Int,
+    optReqs: Map<Opt, FocusRequester>, onFocused: (Opt) -> Unit, onClick: (Opt) -> Unit,
+) {
+    val shown = when {
+        !cabina -> Opt.values().filter { it != Opt.More }
+        more -> CabinaMore
+        else -> CabinaMain
+    }
+    // JOX3 TV: los 12 botones a la vista, repartidos a lo ancho, dentro de la banda (sin fondo propio)
+    Row((if (cabina) Modifier.fillMaxWidth().hud(16.dp).padding(horizontal = 6.dp, vertical = 8.dp) else Modifier.fillMaxWidth().padding(vertical = 4.dp))
+        .then(if (cabina) Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()) else Modifier),
+        horizontalArrangement = if (cabina) Arrangement.SpaceEvenly else Arrangement.SpaceBetween) {
+        shown.forEach { opt ->
+            OptionTab(
+                cabina = cabina,
+                label = when (opt) {
+                    Opt.Favorite -> if (isFav) "En favoritos" else "Favorito"
+                    Opt.Picture -> resizeLabel(resizeMode)
+                    Opt.More -> if (more) "◀ Volver" else "Más"
+                    else -> opt.label
+                },
+                icon = when (opt) {
+                    Opt.Channels -> R.drawable.tv_ic_list
+                    Opt.Audio -> R.drawable.ic_audio
+                    Opt.Subtitles -> R.drawable.ic_subs
+                    Opt.Picture -> R.drawable.ic_resize
+                    Opt.Favorite -> if (isFav) R.drawable.tv_ic_star_filled else R.drawable.tv_ic_star
+                    Opt.Reload -> R.drawable.tv_ic_restart
+                    Opt.Info -> R.drawable.tv_ic_info
+                    Opt.What -> R.drawable.ic_sparkles
+                    Opt.Guide -> R.drawable.tv_ic_check
+                    Opt.Programs -> R.drawable.ic_guide
+                    Opt.Record -> R.drawable.ic_record
+                    Opt.Restart -> R.drawable.tv_ic_restart
+                    Opt.More -> if (more) R.drawable.ic_back else R.drawable.ic_more
+                },
+                selected = option == opt,
+                modifier = Modifier.focusRequester(optReqs.getValue(opt)),
+                onFocused = { onFocused(opt) },
+                onClick = { onClick(opt) },
+            )
         }
     }
 }
