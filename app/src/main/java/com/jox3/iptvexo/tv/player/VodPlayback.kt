@@ -341,6 +341,10 @@ class VodPlayback(private val context: Context, private val lib: LibraryStore) {
                     )
                     .setEnableDecoderFallback(true)
             )
+            .setTrackSelector(androidx.media3.exoplayer.trackselection.DefaultTrackSelector(context).also { ts ->
+                // Video por túnel (si está activado en Ajustes y el equipo lo permite; si no, Media3 lo ignora)
+                ts.setParameters(ts.buildUponParameters().setTunnelingEnabled(com.jox3.iptvexo.tv.GoogleTv.tunnelEnabled(context)))
+            })
             // Películas: más colchón que en vivo (no hace falta ir pegado al directo)
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(20_000, 60_000, 1_500, 3_000).build())
             .setAudioAttributes(
@@ -443,13 +447,21 @@ class VodPlayback(private val context: Context, private val lib: LibraryStore) {
                 h >= 700 -> "720p"
                 h > 0 -> "${h}p"
                 else -> ""
-            }
+            } + if (exo?.videoFormat.isHdr()) " · HDR" else ""
         }
 
         override fun onTracksChanged(tracks: Tracks) {
             tracksVersion++
+            // HDR: se marca junto a la calidad (la TV lo muestra en HDR si lo soporta)
+            if (exo?.videoFormat.isHdr() && quality.isNotEmpty() && !quality.endsWith("HDR")) quality += " · HDR"
             // Cuadros por segundo del video (para el ajuste automático de la TV)
             exo?.videoFormat?.frameRate?.takeIf { it > 1f }?.let { frameRate = it }
         }
     }
+}
+
+/** true si el video es HDR (HDR10 / HDR10+ / HLG). */
+internal fun androidx.media3.common.Format?.isHdr(): Boolean {
+    val t = this?.colorInfo?.colorTransfer ?: return false
+    return t == androidx.media3.common.C.COLOR_TRANSFER_ST2084 || t == androidx.media3.common.C.COLOR_TRANSFER_HLG
 }
