@@ -76,7 +76,6 @@ private sealed interface Mode {
     data class Pin(val profile: Profile, val thenEdit: Boolean) : Mode
     data class Forgot(val profile: Profile) : Mode
     data class VaultSetup(val profile: Profile) : Mode
-    data class Unlock(val profile: Profile) : Mode
 }
 
 private val PgDisplay = com.jox3.iptvexo.tv.ui.Display
@@ -108,7 +107,7 @@ fun ProfileGate(store: ProfileStore, tv: Boolean, onPick: (Profile) -> Unit, onC
         onPick(store.byId(p.id) ?: p)
     }
 
-    // El aviso del código JOX3 lo hace la app al entrar al perfil (VaultUnlockGate), siempre
+    // El código JOX3 no se pide al entrar: se escribe cuando uno quiera (Administrar perfiles → perfil)
     fun choose(p: Profile) { if (entering == null) entering = p }
 
     BackHandler(enabled = mode != Mode.Pick || onCancel != null) {
@@ -146,7 +145,6 @@ fun ProfileGate(store: ProfileStore, tv: Boolean, onPick: (Profile) -> Unit, onC
             is Mode.Edit -> EditScreen(store, tv, m.profile, onDone = { mode = Mode.Manage },
                 onVault = { p -> mode = Mode.VaultSetup(p) })
             is Mode.VaultSetup -> VaultScreen(store, tv, m.profile, onDone = { mode = Mode.Manage })
-            is Mode.Unlock -> UnlockPrompt(store, tv, m.profile, onFinish = { finish(m.profile) })
             is Mode.Pin -> {
                 var error by remember(m) { mutableStateOf("") }
                 PinPad(tv, title = "PIN de ${m.profile.name}", subtitle = "Escribe los 4 números", error = error,
@@ -464,12 +462,18 @@ private fun EditScreen(store: ProfileStore, tv: Boolean, profile: Profile?, onDo
                 if (kids) "Solo categorías para niños, sin contenido de adultos" else "Muestra todas las categorías", kids) { kids = !kids }
 
             if (profile != null) {
-                val withVault = (store.byId(profile.id) ?: profile).vaultId.isNotEmpty()
+                val pv = store.byId(profile.id) ?: profile
+                val withVault = pv.vaultId.isNotEmpty()
+                val needsCode = withVault && Vault.localCode(LocalContext.current, pv.vaultId) == null
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Jx.Surface)
                     .border(1.dp, Jx.Line, RoundedCornerShape(14.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Txt("☁️ Servidores en la nube", 15, Jx.Text, bold = true)
-                    Txt(if (withVault) "Se guardan con tu código JOX3" else "Llévalos a cualquier equipo con un código", 13, Jx.Muted)
-                    Btn(tv, if (withVault) "Mis servidores en la nube" else "Guardar mis servidores") { onVault(profile) }
+                    Txt(when {
+                        needsCode -> "Tienes ${pv.vaultCount} servidor${if (pv.vaultCount == 1) "" else "es"} en la nube. Escribe tu código para traerlos a este equipo"
+                        withVault -> "Se guardan con tu código JOX3"
+                        else -> "Llévalos a cualquier equipo con un código"
+                    }, 13, Jx.Muted)
+                    Btn(tv, when { needsCode -> "Escribir mi código JOX3"; withVault -> "Mis servidores en la nube"; else -> "Guardar mis servidores" }) { onVault(profile) }
                 }
             }
 
@@ -778,14 +782,12 @@ private fun ServerChecklist(tv: Boolean, servers: List<Account>, checked: Set<St
 }
 
 /**
- * Al entrar a un perfil: si guarda servidores con un código JOX3 y este equipo aún no los
- * tiene, primero se trae lo último de la nube y se pide el código. Muestra [content] mientras tanto
- * (o cuando no hace falta).
+ * Al entrar a un perfil: se trae lo último de la nube (perfiles, códigos) y se ajusta el servidor.
+ * El código JOX3 NO se pide aquí: se escribe cuando uno quiera desde Administrar perfiles.
  */
 @Composable
 fun VaultUnlockGate(store: ProfileStore, tv: Boolean, profileId: String, onSwitch: (Account) -> Unit = {}, content: @Composable () -> Unit) {
     val ctx = LocalContext.current
-    var ask by remember(profileId) { mutableStateOf<Profile?>(null) }
     // Servidor recién agregado sin dueño: queda de este perfil en vez de esconderse (antes de mostrar nada)
     remember(profileId) {
         store.byId(profileId)?.let { p ->
@@ -800,75 +802,16 @@ fun VaultUnlockGate(store: ProfileStore, tv: Boolean, profileId: String, onSwitc
         if (vis.isNotEmpty() && vis.none { it.key == store.account.key }) onSwitch(vis.first())
     }
     LaunchedEffect(profileId) {
-        fun needs(p: Profile?) = p != null && Vault.needsUnlock(ctx, p)
         checkVisible()
-        if (needs(store.byId(profileId))) { ask = store.byId(profileId); return@LaunchedEffect }
-        // Puede que el código se haya creado en otro equipo hace poco: traer los perfiles y revisar otra vez
+        // Puede que el código se haya creado en otro equipo hace poco: traer los perfiles
         CloudSync.syncProfiles(ctx, store)
-        if (needs(store.byId(profileId))) ask = store.byId(profileId)
         // Que el resto de servidores de este equipo también se enteren (perfiles, códigos…)
         delay(3000)
         CloudSync.syncAllProfiles(ctx, except = store.account)
     }
-    val a = ask
     Box(Modifier.fillMaxSize()) {
-        if (a != null) Box(Modifier.fillMaxSize().background(Jx.Bg)) { UnlockPrompt(store, tv, a, onFinish = { ask = null; checkVisible() }) }
-        else content()
+        content()
         ProfileReveal()
-    }
-}
-
-/** Al elegir un perfil con código JOX3 en un equipo que aún no tiene sus servidores. */
-@Composable
-private fun UnlockPrompt(store: ProfileStore, tv: Boolean, p: Profile, onFinish: () -> Unit) {
-    val ctx = LocalContext.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var typed by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf("") }
-    val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { if (tv) { delay(150); runCatching { first.requestFocus() } } }
-    fun go() {
-        val n = Vault.normalize(typed) ?: run { error = "El código tiene 10 letras y números (JX-XXXXX-XXXXX)"; return }
-        busy = true; error = ""
-        scope.launch {
-            try {
-                if (Vault.derive(n).id != p.vaultId) error = "Ese no es el código de ${p.name}"
-                else {
-                    val r = Vault.fetch(n)
-                    val accounts = com.jox3.iptvexo.tv.data.AccountStore(ctx)
-                    val before = accounts.all().map { it.key }.toSet()
-                    accounts.addAll(r.servers)
-                    // Los que llegaron con el código son de esta persona: no se mezclan con los de la casa
-                    com.jox3.iptvexo.tv.data.ServerAccess.claimFromVault(ctx, p, r.servers, r.servers.map { it.key }.toSet() - before, accounts)
-                    Vault.saveLocal(ctx, p.vaultId, n)
-                    onFinish()
-                }
-            } catch (e: Exception) { error = e.message ?: "No se pudo conectar" }
-            busy = false
-        }
-    }
-    Column(
-        Modifier.fillMaxSize().padding(horizontal = if (tv) 120.dp else 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-    ) {
-        Avatar(p.emoji, p.color, if (tv) 96.dp else 88.dp)
-        Spacer(Modifier.height(14.dp))
-        Txt("Hola, ${p.name}", if (tv) 28 else 26, Jx.Text, display = true, center = true)
-        Spacer(Modifier.height(6.dp))
-        Txt("Tu perfil tiene ${p.vaultCount} servidor${if (p.vaultCount == 1) "" else "es"} guardado${if (p.vaultCount == 1) "" else "s"}. " +
-            "Escribe tu código JOX3 para agregarlos a este equipo.", 14, Jx.Muted, center = true)
-        Spacer(Modifier.height(18.dp))
-        Box(Modifier.widthIn(max = 420.dp)) { CodeField(tv, typed, { typed = it }, Modifier.focusRequester(first)) { go() } }
-        Spacer(Modifier.height(8.dp))
-        Txt(error, 13, Jx.Live, center = true)
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Btn(tv, if (busy) "Revisando…" else "Agregar servidores", primary = true) { if (!busy) go() }
-            Btn(tv, "Ahora no") { Vault.skippedThisLaunch.add(p.vaultId); onFinish() }
-        }
-        Spacer(Modifier.height(10.dp))
-        Btn(tv, "No volver a preguntar en este equipo") { Vault.dismiss(ctx, p.vaultId); onFinish() }
     }
 }
 
