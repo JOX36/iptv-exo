@@ -22,7 +22,8 @@ object NowOn {
         "Documentales" to Regex("documental|documentary|naturaleza|historia|ciencia|viaje|cocina"),
     )
 
-    private fun fold(s: String) = Normalizer.normalize(s.lowercase(Locale.ROOT), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
+    private val MARKS = Regex("\\p{M}+")
+    private fun fold(s: String) = Normalizer.normalize(s.lowercase(Locale.ROOT), Normalizer.Form.NFD).replace(MARKS, "")
 
     suspend fun groups(repo: TvRepo): List<Pair<String, List<Item>>> {
         if (!ExternalEpg.isReady()) return emptyList()
@@ -32,13 +33,20 @@ object NowOn {
             val now = System.currentTimeMillis() / 1000
             val byTheme = LinkedHashMap<String, MutableList<Item>>()
             val seen = HashSet<String>()
+            // Lo de ahora y lo siguiente de cada canal, en una sola pasada por la guía guardada
+            val curNext = HashMap<String, Array<ExternalEpg.Prog?>>()
+            ExternalEpg.scanPrograms(now, now + 8 * 3600, map.keys) { k, p ->
+                val a = curNext.getOrPut(k) { arrayOfNulls(2) }
+                if (a[0] == null) { if (now >= p.start && now < p.stop) a[0] = p }
+                else if (a[1] == null && p.start >= a[0]!!.stop) a[1] = p
+                true
+            }
             for (c in ExternalEpg.channels()) {
                 val ch = map[c.key] ?: continue
                 if (!seen.add(ch.id)) continue
-                val pi = c.progs.indexOfFirst { now in it.start until it.stop }
-                if (pi < 0) continue
-                val p = c.progs[pi]
-                val nx = c.progs.getOrNull(pi + 1)
+                val cn = curNext[c.key] ?: continue
+                val p = cn[0] ?: continue
+                val nx = cn[1]
                 val text = " " + fold(p.category + " " + p.title + " " + ch.name) + " "
                 val theme = themes.firstOrNull { it.second.containsMatchIn(text) }?.first ?: "Entretenimiento"
                 byTheme.getOrPut(theme) { ArrayList() } += Item(ch, p.title, p.start * 1000, p.stop * 1000, nx?.title.orEmpty(), (nx?.start ?: 0) * 1000)

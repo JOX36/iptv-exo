@@ -386,13 +386,12 @@ object Matches {
         if (h.isEmpty() || a.isEmpty()) return emptyList()
         val from = m.start - 20 * 60; val to = m.start + 110 * 60
         val res = LinkedHashSet<String>()
-        for (c in ExternalEpg.channels()) {
-            if (keys != null && c.key !in keys) continue
-            for (p in c.progs) {
-                if (p.stop <= from || p.start >= to) continue
+        ExternalEpg.scanPrograms(from, to, keys) { k, p ->
+            if (k !in res) {
                 val t = fold(p.title + " " + p.episode)
-                if (h.any { it.containsMatchIn(t) } && a.any { it.containsMatchIn(t) }) { res += c.key; break }
+                if (h.any { it.containsMatchIn(t) } && a.any { it.containsMatchIn(t) }) res += k
             }
+            true
         }
         return res.toList()
     }

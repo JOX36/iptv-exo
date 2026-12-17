@@ -35,6 +35,8 @@ class App : Application() {
         com.jox3.iptvexo.tv.data.M3uLists.init(this)
         // Partidos de hoy guardados (para no empezar de cero al volver a abrir)
         com.jox3.iptvexo.tv.data.Matches.init(this)
+        // Guía de internet guardada en el equipo (base de datos): se puede usar sin volver a leer los XML
+        com.jox3.iptvexo.tv.data.EpgDb.init(this)
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             try {
