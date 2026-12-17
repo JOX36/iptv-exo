@@ -96,6 +96,8 @@ fun PhoneHome(repo: TvRepo, launcher: PlayerLauncher, onOpenMovie: (Movie) -> Un
         val epgV by repo.epgVersion
         val todayTick by com.jox3.iptvexo.tv.data.Today.tick
         LaunchedEffect(epgV, repo, todayTick) { runCatching { com.jox3.iptvexo.tv.data.Today.load(tctx, repo) } }
+        // ✨ Para ti: la IA recomienda películas y series según lo que ve este perfil
+        LaunchedEffect(repo) { runCatching { com.jox3.iptvexo.tv.data.ForYou.load(tctx, repo) } }
     }
     val lib = repo.library
     val data by produceState<HomeData?>(null) {
@@ -189,6 +191,22 @@ fun PhoneHome(repo: TvRepo, launcher: PlayerLauncher, onOpenMovie: (Movie) -> Un
                         PosterTile(d.series.ifBlank { d.title }, d.image, Modifier.width(112.dp),
                             badges = if (d.kind == "episode") listOf("T${d.season}E${d.num}") else emptyList()) {
                             launcher.playDownload(d, com.jox3.iptvexo.tv.data.Downloads.all(homeCtx))
+                        }
+                    }
+                }
+            }
+        }
+        // ── ✨ Para ti (la IA elige según lo que ve este perfil) ──
+        val forYou = com.jox3.iptvexo.tv.data.ForYou.picks.value
+        if (forYou.isNotEmpty()) item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionTitle("✨ Para ti")
+                LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(forYou, key = { "fy" + it.item.kind + it.item.id }) { p ->
+                        val r = p.item
+                        PosterTile(r.name, r.image, Modifier.width(112.dp), subtitle = p.why, favorite = lib.isFavorite(r.kind, r.id)) {
+                            if (r.kind == "series") onOpenSeries(r.id, r.name, r.image)
+                            else onOpenMovie(Movie(r.id, r.name, r.image, "", r.ext, r.categoryId, 0L))
                         }
                     }
                 }
