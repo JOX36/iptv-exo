@@ -73,7 +73,11 @@ object ExternalEpg {
         if (code.startsWith("OE_")) OPEN_EPG.entries.firstOrNull { (_, l) -> code.removePrefix("OE_") in l }?.key ?: code else code
     @Volatile var lowMemory = false
     class Chan(val key: String, val id: String, val code: String, val names: List<String>) {
-        val progs = ArrayList<Prog>()
+        /** Cuántos programas tiene en la guía guardada (los programas en sí están en [EpgDb], no en memoria). */
+        @Volatile var progCount = 0
+        val hasProgs get() = progCount > 0
+        /** Sus programas, por hora (se leen del disco; los últimos canales consultados quedan a mano). */
+        val progs: List<Prog> get() = if (progCount == 0) emptyList() else EpgDb.progs(key)
     }
 
     @Volatile private var chans: Map<String, Chan> = emptyMap()             // "CODE|id" → canal
@@ -127,12 +131,17 @@ object ExternalEpg {
         if (callNow) { onReady?.let { runCatching(it) }; return }
         Thread {
             try {
+                EpgDb.init(app)
+                // Al abrir la app: si la guía guardada en el equipo sigue fresca, se usa directo
+                // (sin volver a leer los archivos: abre en un momento y sin gastar memoria)
+                if (chans.isEmpty() && restoreFromDb(want)) return@Thread finishLoad(app, want)
                 val dir = File(app.filesDir, "epg").apply { mkdirs() }
                 val files = want.mapNotNull { code -> download(dir, code)?.let { code to it } }
                 // Segunda fuente (open-epg): si falla alguna, no importa
                 val extra = want.flatMap { c -> OPEN_EPG[c].orEmpty().let { if (lowMemory) it.take(1) else it } }.distinct()
                     .mapNotNull { name -> download(dir, "OE_$name")?.let { "OE_$name" to it } }
-                if (files.isNotEmpty() || extra.isNotEmpty()) parseAll(files + extra)
+                if (files.isNotEmpty() || extra.isNotEmpty())
+                    parseAll(files + extra, codesKey = if (files.size == want.size) codesKeyOf(want) else null)
                 if (files.size == want.size) {
                     loadedCodes = want.toSet()
                     loadedAt = System.currentTimeMillis()
@@ -149,6 +158,31 @@ object ExternalEpg {
             } finally {
                 loading = false
             }
+            finishLoad(app, want)
+        }.apply { priority = Thread.MIN_PRIORITY; isDaemon = true }.start()
+    }
+
+    private fun codesKeyOf(want: List<String>) = want.joinToString(",") + if (lowMemory) "|low" else ""
+
+    /** Usa la guía guardada en el equipo si es de estos países y tiene menos de ~20 h. */
+    private fun restoreFromDb(want: List<String>): Boolean = runCatching {
+        val g = EpgDb.meta("gen")?.toLongOrNull() ?: return false
+        if (EpgDb.meta("codes") != codesKeyOf(want)) return false
+        if (System.currentTimeMillis() - g > MAX_AGE_MS) return false
+        val list = EpgDb.loadChans(g)
+        if (list.isEmpty()) return false
+        EpgDb.gen = g
+        buildIndex(HashMap<String, Chan>(list.size * 2).apply { list.forEach { put(it.key, it) } }, merge = false)
+        loadedCodes = want.toSet()
+        loadedAt = System.currentTimeMillis()   // los archivos se vuelven a bajar solos cuando pasan ~20 h
+        lastFailAt = 0L
+        true
+    }.getOrDefault(false)
+
+    /** Después de cargar (o de fallar): reintentos y avisos a quienes esperaban la guía. */
+    private fun finishLoad(app: Context, want: List<String>) {
+        run {
+            loading = false
             val failed = loadedCodes.isEmpty()
             if (failed && retries < 5) {
                 // Reintento solo en 1 minuto (los avisos pendientes esperan a que salga bien)
@@ -160,7 +194,7 @@ object ExternalEpg {
             cbs.forEach { runCatching(it) }
             val next = synchronized(this) { val n = pending; pending = null; n }
             if (next != null && next.toSet() != loadedCodes) ensure(app, next, null)
-        }.apply { priority = Thread.MIN_PRIORITY; isDaemon = true }.start()
+        }
     }
 
     private fun download(dir: File, code: String): File? {
@@ -190,7 +224,16 @@ object ExternalEpg {
      * [keep]: si se da, solo se guardan los canales cuyos nombres pasen el filtro (para buscar la guía
      * de UN canal en muchos archivos sin llenar la memoria). [merge]: se suman a los ya cargados.
      */
-    private fun parseAll(files: List<Pair<String, File>>, keep: ((List<String>, String) -> Boolean)? = null, merge: Boolean = false) {
+    private fun parseAll(files: List<Pair<String, File>>, keep: ((List<String>, String) -> Boolean)? = null, merge: Boolean = false,
+                         codesKey: String? = null) {
+        // Los programas van directo a la base de datos del equipo (no se juntan en memoria)
+        val g = if (merge && EpgDb.gen != 0L) EpgDb.gen else System.currentTimeMillis()
+        val w = EpgDb.writer(g) ?: run { lastError = "no se pudo abrir la base de la guía"; return }
+        try { parseInto(w, files, keep, merge, codesKey) } catch (e: Throwable) { w.abort(); throw e }
+    }
+
+    private fun parseInto(w: EpgDb.Writer, files: List<Pair<String, File>>, keep: ((List<String>, String) -> Boolean)?, merge: Boolean,
+                          codesKey: String?) {
         val now = System.currentTimeMillis() / 1000
         val from = now - 4 * 3600
         val to = now + 36 * 3600
@@ -215,7 +258,6 @@ object ExternalEpg {
                     var pTitle = ""; var pDesc = ""
                     var pIcon = ""; var pCat = ""; var pLive = false; var pNew = false; var pEp = ""
                     var inProg = false
-                    val pending = HashMap<String, ArrayList<Prog>>()
                     var ev = p.eventType
                     while (ev != XmlPullParser.END_DOCUMENT) {
                         if (ev == XmlPullParser.START_TAG) {
@@ -256,7 +298,7 @@ object ExternalEpg {
                                     val c = pCh
                                     if (c != null && pTitle.isNotEmpty() && pStop > from && pStart < to && pStop > pStart &&
                                         (keep == null || outChans.containsKey("$code|$c"))) {
-                                        pending.getOrPut(c) { ArrayList() }.add(Prog(pStart, pStop, pTitle, pDesc.take(400),
+                                        w.prog("$code|$c", Prog(pStart, pStop, pTitle, pDesc.take(400),
                                             pIcon.takeIf { it.startsWith("http") }.orEmpty().take(300), pCat, pLive, pNew, pEp))
                                     }
                                 }
@@ -264,21 +306,30 @@ object ExternalEpg {
                         }
                         ev = p.next()
                     }
-                    for ((id, list) in pending) {
-                        val ch = outChans["$code|$id"] ?: (if (keep != null) continue else Chan("$code|$id", id, code, emptyList()).also { outChans["$code|$id"] = it })
-                        ch.progs.addAll(list)
-                    }
                 }
             } catch (e: Throwable) {
                 lastError = "$code: ${e.message}"
             }
         }
+        // Cuántos programas quedó teniendo cada canal (y canales con programas pero sin ficha)
+        for ((k, n) in w.counts()) {
+            val c = outChans[k] ?: (if (merge) chans[k] else null)
+                ?: if (keep != null) continue else Chan(k, k.substringAfter('|'), k.substringBefore('|'), emptyList()).also { outChans[k] = it }
+            c.progCount = n
+        }
+        w.chans(outChans.values)
+        w.finish(if (!merge && codesKey != null) mapOf("gen" to w.gen.toString(), "codes" to codesKey) else emptyMap())
+        if (merge) EpgDb.touched() else EpgDb.switchTo(w.gen)
+        buildIndex(outChans, merge)
+    }
+
+    /** Índice de nombres para emparejar canales (lo único de la guía que vive en memoria). */
+    private fun buildIndex(outChans: HashMap<String, Chan>, merge: Boolean) {
         val idx = HashMap<String, MutableList<Chan>>()
         val natural = HashSet<String>()
         fun put(k: String, c: Chan) { if (k.length >= 2) { val l = idx.getOrPut(k) { ArrayList() }; if (!l.contains(c)) l.add(c) } }
         if (merge) for ((k, c) in chans) outChans.putIfAbsent(k, c)
         for (c in outChans.values) {
-            c.progs.sortBy { it.start }
             put("id:" + c.id.lowercase(Locale.ROOT), c)
             val forms = (c.names + idFormName(c.id)).flatMap { keysOf(it) }.toSet()
             forms.forEach { put(it, c) }
@@ -406,9 +457,9 @@ object ExternalEpg {
         val nat = naturalKeys
         fun best(list: List<Chan>?, k: String = ""): Chan? {
             if (list.isNullOrEmpty()) return null
-            return list.sortedWith(compareByDescending<Chan> { it.progs.isNotEmpty() }
+            return list.sortedWith(compareByDescending<Chan> { it.hasProgs }
                 .thenByDescending { country != null && countryOf(it.code).startsWith(country) }
-                .thenByDescending { it.progs.size.coerceAtMost(20) }
+                .thenByDescending { it.progCount.coerceAtMost(20) }
                 .thenByDescending { nat.contains("$k|${it.key}") }
                 .thenBy { it.id.length }).first()
         }
@@ -443,7 +494,7 @@ object ExternalEpg {
         val digits = mine.filter { t -> t.all { it.isDigit() } }.toSet()
         var best: Chan? = null; var bestScore = 0.0
         for (c in chans.values) {
-            if (c.progs.isEmpty()) continue
+            if (!c.hasProgs) continue
             for (n in c.names + idFormName(c.id)) {
                 val other = tokens(n).map(::alias).toSet()
                 if (other.isEmpty()) continue
@@ -460,7 +511,7 @@ object ExternalEpg {
     fun candidates(name: String, limit: Int = 14): List<Chan> {
         val mine = tokens(name).map(::alias).toSet()
         if (mine.isEmpty()) return emptyList()
-        return chans.values.asSequence().filter { it.progs.isNotEmpty() }.map { c ->
+        return chans.values.asSequence().filter { it.hasProgs }.map { c ->
             val sc = (c.names + idFormName(c.id)).maxOf { n ->
                 val o = tokens(n).map(::alias).toSet()
                 if (o.isEmpty()) 0.0 else (mine intersect o).size.toDouble() / (mine union o).size
@@ -488,6 +539,7 @@ object ExternalEpg {
         Thread {
             var found = 0
             try {
+                EpgDb.init(app)
                 val before = chans.size
                 val dir = File(app.filesDir, "epg").apply { mkdirs() }
                 val files = MORE.flatMap { OPEN_EPG[it].orEmpty() }.distinct()
@@ -599,15 +651,25 @@ object ExternalEpg {
         if (ts.isEmpty()) return emptyList()
         class F(val c: Chan, val p: Prog, val n: Int)
         val found = ArrayList<F>()
-        for (c in chans.values) for (p in c.progs) {
-            if (p.stop <= fromSec || p.start >= toSec) continue
-            val t = fold(p.title)
-            val n = ts.count { term -> Regex("(?<![a-z0-9])" + Regex.escape(term) + "(?![a-z0-9])").containsMatchIn(t) }
-            if (n > 0) found += F(c, p, n)
+        // Cada término se compila una vez (antes: una vez por programa → miles de veces)
+        val rx = ts.map { term -> Regex("(?<![a-z0-9])" + Regex.escape(term) + "(?![a-z0-9])") }
+        val byKey = chans
+        EpgDb.scan(fromSec, toSec) { k, p ->
+            val c = byKey[k]
+            if (c != null) {
+                val t = fold(p.title)
+                val n = rx.count { it.containsMatchIn(t) }
+                if (n > 0) found += F(c, p, n)
+            }
+            true
         }
         return found.sortedWith(compareByDescending<F> { it.n }.thenBy { it.p.start })
             .distinctBy { it.c.key }.take(limit).map { it.c to it.p }
     }
+
+    /** Recorre los programas guardados entre dos horas (solo de [keys] si se da). [each] → false para cortar. */
+    fun scanPrograms(fromSec: Long, toSec: Long, keys: Set<String>? = null, each: (String, Prog) -> Boolean) =
+        EpgDb.scan(fromSec, toSec, keys, each)
 
     /** Nombre para mostrar de una guía. */
     fun displayName(c: Chan): String = c.names.firstOrNull() ?: idFormName(c.id)
@@ -658,7 +720,7 @@ object ExternalEpg {
     /** Lista para elegir a mano: canales que tienen programación. */
     fun channelsJson(): String {
         val arr = JSONArray()
-        chans.values.filter { it.progs.isNotEmpty() }
+        chans.values.filter { it.hasProgs }
             .sortedBy { (it.names.firstOrNull() ?: it.id).lowercase(Locale.ROOT) }
             .forEach { arr.put(JSONObject().put("k", it.key).put("n", it.names.firstOrNull() ?: idFormName(it.id)).put("c", it.code)) }
         return arr.toString()

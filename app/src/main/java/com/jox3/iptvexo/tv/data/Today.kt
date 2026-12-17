@@ -62,7 +62,7 @@ object Today {
             val out = HashMap<String, Channel>()
             for (c in idx.channels) {
                 val g = ExternalEpg.quickMatch(c.name, c.epgId.ifBlank { null }) ?: continue
-                if (g.progs.isNotEmpty()) out.putIfAbsent(g.key, c)
+                if (g.hasProgs) out.putIfAbsent(g.key, c)
             }
             out
         }
@@ -118,7 +118,7 @@ object Today {
             withContext(Dispatchers.Default) {
                 for (c in list) {
                     val g = ExternalEpg.quickMatch(c.name, c.epgId.ifBlank { null }) ?: continue
-                    if (g.progs.isNotEmpty()) copies.getOrPut(g.key) { ArrayList() } += acc to c
+                    if (g.hasProgs) copies.getOrPut(g.key) { ArrayList() } += acc to c
                 }
             }
         }
@@ -128,11 +128,14 @@ object Today {
         val fmt = SimpleDateFormat("h:mm a", Locale("es"))
         val cands = withContext(Dispatchers.Default) {
             val out = ArrayList<C>()
-            for (c in ExternalEpg.channels()) if (c.key in copies) for (p in c.progs) {
-                if (p.stop <= now + 15 * 60 || p.start > now + 14 * 3600 || p.start < now - 2 * 3600) continue
-                if (p.stop - p.start < 40 * 60) continue
+            val byKey = ExternalEpg.channels().associateBy { it.key }
+            ExternalEpg.scanPrograms(now - 2 * 3600, now + 14 * 3600 + 1, copies.keys) { k, p ->
+                val c = byKey[k] ?: return@scanPrograms true
+                if (p.stop <= now + 15 * 60 || p.start > now + 14 * 3600 || p.start < now - 2 * 3600) return@scanPrograms true
+                if (p.stop - p.start < 40 * 60) return@scanPrograms true
                 val marks = listOfNotNull("EN VIVO".takeIf { p.live }, "ESTRENO".takeIf { p.isNew }).joinToString(" ")
                 out += C(c, p, "${fmt.format(Date(p.start * 1000))}|${ExternalEpg.displayName(c)}|${p.title.take(80)}|${p.category.take(30)}|$marks")
+                true
             }
             fun weight(x: C): Int {
                 val cat = (x.p.category + " " + x.p.title).lowercase()
