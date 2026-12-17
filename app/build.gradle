@@ -129,6 +129,8 @@ dependencies {
     implementation 'androidx.profileinstaller:profileinstaller:1.3.1'
     // Android TV: "Seguir viendo" y canal propio en la pantalla de inicio
     implementation 'androidx.tvprovider:tvprovider:1.0.0'
+    // Tareas en segundo plano con la app cerrada (guía nocturna)
+    implementation 'androidx.work:work-runtime-ktx:2.9.1'
 
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
 

@@ -109,7 +109,13 @@ object ExternalEpg {
      * Asegura que las guías de estos países estén descargadas y leídas. No bloquea.
      * [onReady] se llama siempre: al terminar la descarga, o enseguida si ya estaba lista.
      */
-    fun ensure(ctx: Context, codes: List<String>, onReady: (() -> Unit)? = null) {
+    fun ensure(ctx: Context, codes: List<String>, onReady: (() -> Unit)? = null) = ensure(ctx, codes, onReady, force = false)
+
+    /**
+     * [force] (guía nocturna): vuelve a bajar los archivos que tengan más de 6 h y arma la guía
+     * de nuevo aunque la guardada siga fresca. Así al encender la TV ya está la del día.
+     */
+    fun ensure(ctx: Context, codes: List<String>, onReady: (() -> Unit)?, force: Boolean) {
         val app = ctx.applicationContext
         val want = codes.map { it.trim().uppercase(Locale.ROOT) }.filter { it.matches(RX_EXTERNALEPG_1) }.distinct()
         if (want.isEmpty()) return
@@ -117,7 +123,7 @@ object ExternalEpg {
         var callNow = false
         synchronized(this) {
             val now = System.currentTimeMillis()
-            val fresh = want.toSet() == loadedCodes && now - loadedAt < 3L * 3600 * 1000
+            val fresh = !force && want.toSet() == loadedCodes && now - loadedAt < 3L * 3600 * 1000
             when {
                 // Ya está: avisar igual, para que quien la pidió vuelva a consultar
                 fresh -> callNow = true
@@ -134,12 +140,13 @@ object ExternalEpg {
                 EpgDb.init(app)
                 // Al abrir la app: si la guía guardada en el equipo sigue fresca, se usa directo
                 // (sin volver a leer los archivos: abre en un momento y sin gastar memoria)
-                if (chans.isEmpty() && restoreFromDb(want)) return@Thread finishLoad(app, want)
+                if (!force && chans.isEmpty() && restoreFromDb(want)) return@Thread finishLoad(app, want)
                 val dir = File(app.filesDir, "epg").apply { mkdirs() }
-                val files = want.mapNotNull { code -> download(dir, code)?.let { code to it } }
+                val maxAge = if (force) 6L * 3600 * 1000 else MAX_AGE_MS
+                val files = want.mapNotNull { code -> download(dir, code, maxAge)?.let { code to it } }
                 // Segunda fuente (open-epg): si falla alguna, no importa
                 val extra = want.flatMap { c -> OPEN_EPG[c].orEmpty().let { if (lowMemory) it.take(1) else it } }.distinct()
-                    .mapNotNull { name -> download(dir, "OE_$name")?.let { "OE_$name" to it } }
+                    .mapNotNull { name -> download(dir, "OE_$name", maxAge)?.let { "OE_$name" to it } }
                 if (files.isNotEmpty() || extra.isNotEmpty())
                     parseAll(files + extra, codesKey = if (files.size == want.size) codesKeyOf(want) else null)
                 if (files.size == want.size) {
@@ -197,9 +204,9 @@ object ExternalEpg {
         }
     }
 
-    private fun download(dir: File, code: String): File? {
+    private fun download(dir: File, code: String, maxAge: Long = MAX_AGE_MS): File? {
         val f = File(dir, "$code.xml.gz")
-        if (f.exists() && f.length() > 0 && System.currentTimeMillis() - f.lastModified() < MAX_AGE_MS) return f
+        if (f.exists() && f.length() > 0 && System.currentTimeMillis() - f.lastModified() < maxAge) return f
         val tmp = File(dir, "$code.part")
         val url = if (code.startsWith("OE_")) OE_URL + code.removePrefix("OE_") + ".xml.gz" else "$BASE$code.xml.gz"
         try {
