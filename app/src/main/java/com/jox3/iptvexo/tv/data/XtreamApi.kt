@@ -131,6 +131,11 @@ class XtreamApi(val account: Account) {
     }
 
     // ── Catálogo ──
+
+    /** Categorías que vinieron guardadas del equipo: sus nombres originales sirven para limpiar los de los canales. */
+    fun rememberCategories(section: Section, list: List<Category>) {
+        if (section == Section.LIVE) list.forEach { liveCatNames[it.id] = it.raw }
+    }
     suspend fun categories(section: Section): List<Category> = withContext(Dispatchers.Default) {
         // JOX3 Cine no carga canales y JOX3 En Vivo no carga películas ni series
         if (!com.jox3.iptvexo.AppMode.allows(section)) return@withContext emptyList()

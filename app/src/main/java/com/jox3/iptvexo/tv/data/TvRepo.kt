@@ -32,8 +32,15 @@ class TvRepo(private val context: android.content.Context, val api: XtreamApi, v
     /** Como mucho 3 peticiones de guía a la vez, para no saturar el servidor. */
     private val epgPermits = Semaphore(3)
 
+    /** Para renovar por detrás lo que se mostró guardado del equipo. */
+    private val bg = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * Categorías: lo guardado en el equipo (si tiene menos de 12 h) se muestra enseguida y se
+     * renueva por detrás; si no hay, se pide al servidor. Si el servidor falla, lo guardado aunque sea viejo.
+     */
     suspend fun categories(s: Section): List<Category> =
-        lock.withLock { categories[s] } ?: api.categories(s).also { list ->
+        lock.withLock { categories[s] } ?: loadCategories(s).also { list ->
             lock.withLock { categories[s] = list }
             if (s == Section.LIVE) {
                 startExternalEpg(list)
@@ -64,9 +71,53 @@ class TvRepo(private val context: android.content.Context, val api: XtreamApi, v
         return out.ifEmpty { all }
     }
 
+    private suspend fun loadCategories(s: Section): List<Category> {
+        val acc = api.account
+        val disk = kotlinx.coroutines.withContext(Dispatchers.IO) { DiskCatalog.categories(context, acc, s) }
+        if (disk != null && disk.ageMs < 12 * 3600_000L) {
+            api.rememberCategories(s, disk.list)
+            bg.launch {
+                val fresh = runCatching { api.categories(s) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return@launch
+                DiskCatalog.saveCategories(context, acc, s, fresh)
+                if (fresh != disk.list) {
+                    lock.withLock { categories[s] = fresh }
+                    kotlinx.coroutines.withContext(Dispatchers.Main) { library.catVersion.intValue++ }   // la pantalla se actualiza
+                }
+            }
+            return disk.list
+        }
+        return try {
+            api.categories(s).also { kotlinx.coroutines.withContext(Dispatchers.IO) { DiskCatalog.saveCategories(context, acc, s, it) } }
+        } catch (e: Exception) {
+            disk?.list?.also { api.rememberCategories(s, it) } ?: throw e
+        }
+    }
+
+    /**
+     * Canales de una categoría: igual que las categorías (lo guardado de menos de 6 h se muestra
+     * enseguida y se renueva por detrás; si el servidor falla, lo guardado aunque sea viejo).
+     */
     suspend fun channels(catId: String): List<Channel> =
-        (lock.withLock { channels[catId] } ?: api.channels(catId).also { lock.withLock { channels[catId] = it } })
+        (lock.withLock { channels[catId] } ?: loadChannels(catId).also { lock.withLock { channels[catId] = it } })
             .let { WatchBook.arrange(api.account, it) }   // los caídos (según el vigilante) al final
+
+    private suspend fun loadChannels(catId: String): List<Channel> {
+        val acc = api.account
+        val disk = kotlinx.coroutines.withContext(Dispatchers.IO) { DiskCatalog.channels(context, acc, catId) }
+        if (disk != null && disk.ageMs < 6 * 3600_000L) {
+            bg.launch {
+                val fresh = runCatching { api.channels(catId) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return@launch
+                DiskCatalog.saveChannels(context, acc, catId, fresh)
+                lock.withLock { channels[catId] = fresh }
+            }
+            return disk.list
+        }
+        return try {
+            api.channels(catId).also { kotlinx.coroutines.withContext(Dispatchers.IO) { DiskCatalog.saveChannels(context, acc, catId, it) } }
+        } catch (e: Exception) {
+            disk?.list ?: throw e
+        }
+    }
 
     suspend fun movies(catId: String): List<Movie> =
         lock.withLock { movies[catId] } ?: api.movies(catId).also { lock.withLock { movies[catId] = it } }
