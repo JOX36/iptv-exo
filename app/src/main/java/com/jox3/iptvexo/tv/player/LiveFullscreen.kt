@@ -375,7 +375,7 @@ fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
             CabinaHud(live, repo, ch, index, showZap = option == null, score = score)
         } else if (cabina && score != null) GoalCard(score) else if (bars) {
             // ── Arriba: franja delgada con lo del CANAL (cuál es, calidad, hora) ──
-            TopStrip(live, ch, index)
+            TopStrip(live, ch, index, repo, withGuide = option != null)
         }
 
         // ── Panel de la opción enfocada (translúcido, encima del video) ──
@@ -437,11 +437,10 @@ fun LiveFullscreen(live: LivePlayback, repo: TvRepo, onExit: () -> Unit) {
                         } else false
                     }
                     .glass(18.dp)
-                    .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = if (option != null) 6.dp else 12.dp),
+                    .padding(start = 14.dp, end = 14.dp, top = if (option != null) 4.dp else 10.dp, bottom = if (option != null) 4.dp else 12.dp),
             ) {
-                EpgLines(ch, repo, compact = option != null)
-                if (option != null) {
-                    Box(Modifier.padding(top = 8.dp, bottom = 6.dp).fillMaxWidth().height(1.dp).background(Color(0x14FFFFFF)))
+                if (option == null) EpgLines(ch, repo)
+                else {
                     OptionButtons(option = option, cabina = false, more = false, isFav = lib.isFavorite("live", ch.id),
                         resizeMode = live.resizeMode, optReqs = optReqs,
                         onFocused = { option = it }, onClick = { onOptClick(it) })
@@ -526,8 +525,8 @@ internal fun Clock() {
 }
 
 /** Alto que dejan libre la franja de arriba y la banda de abajo (con botones) para los paneles. */
-private val PANEL_TOP = 72.dp
-private val PANEL_BOTTOM = 146.dp
+private val PANEL_TOP = 150.dp
+private val PANEL_BOTTOM = 104.dp
 
 /**
  * Lo del PROGRAMA, en la banda de abajo.
@@ -580,34 +579,40 @@ private fun EpgLines(ch: Channel, repo: TvRepo, compact: Boolean = false) {
     }
 }
 
-/** Franja delgada de arriba (JOX3 TV): número, logo, canal y categoría · EN VIVO, calidad, respaldo y hora. */
+/**
+ * Arriba (JOX3 TV): número, logo, canal y categoría a la izquierda · EN VIVO, calidad, respaldo
+ * y hora pegados a la derecha. Con [withGuide] (al dar OK) trae debajo lo que están dando.
+ */
 @Composable
-private fun TopStrip(live: LivePlayback, ch: Channel, index: Int) {
-    Row(
+private fun TopStrip(live: LivePlayback, ch: Channel, index: Int, repo: TvRepo, withGuide: Boolean) {
+    Column(
         Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp).fillMaxWidth()
-            .glass(16.dp).padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .glass(16.dp).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = if (withGuide) 12.dp else 8.dp),
     ) {
-        if (index >= 0) Text("${index + 1}", style = Type.H2, color = Jx.Accent)
-        RemoteImage(ch.logo, ch.name, Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)), scale = ContentScale.Fit)
-        Text(ch.name, style = Type.H2, color = Jx.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false))
-        Text(live.group, style = Type.Small, color = Jx.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f))
-        Text("EN VIVO", style = Type.Eyebrow, color = Color.White,
-            modifier = Modifier.background(Jx.Live, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
-        if (live.quality.isNotEmpty()) {
-            Text(live.quality, style = Type.Small, color = Jx.Accent,
-                modifier = Modifier.background(Color(0x33081626), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (index >= 0) Text("${index + 1}", style = Type.H2, color = Jx.Accent)
+            RemoteImage(ch.logo, ch.name, Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)), scale = ContentScale.Fit)
+            // Nombre y categoría ocupan todo el espacio libre: lo de la derecha queda pegado al borde
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(ch.name, style = Type.H2, color = Jx.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false))
+                if (live.group.isNotBlank()) Text(live.group, style = Type.Small, color = Jx.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text("EN VIVO", style = Type.Eyebrow, color = Color.White,
+                modifier = Modifier.background(Jx.Live, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
+            if (live.quality.isNotEmpty()) {
+                Text(live.quality, style = Type.Small, color = Jx.Accent,
+                    modifier = Modifier.background(Color(0x33081626), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
+            }
+            // Señal de respaldo en uso (cambió sola porque la original falló)
+            live.backup?.let { b ->
+                val all = com.jox3.iptvexo.tv.data.AccountStore(androidx.compose.ui.platform.LocalContext.current).all()
+                Text("⇄ Respaldo · " + com.jox3.iptvexo.tv.data.ServerHub.letter(all, b.account), style = Type.Small, color = Jx.Text,
+                    modifier = Modifier.background(Color(0x55FFB020), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
+            }
+            Clock()
         }
-        // Señal de respaldo en uso (cambió sola porque la original falló)
-        live.backup?.let { b ->
-            val all = com.jox3.iptvexo.tv.data.AccountStore(androidx.compose.ui.platform.LocalContext.current).all()
-            Text("⇄ Respaldo · " + com.jox3.iptvexo.tv.data.ServerHub.letter(all, b.account), style = Type.Small, color = Jx.Text,
-                modifier = Modifier.background(Color(0x55FFB020), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
-        }
-        Clock()
+        if (withGuide) Box(Modifier.padding(start = 46.dp, top = 8.dp)) { EpgLines(ch, repo) }
     }
 }
 
