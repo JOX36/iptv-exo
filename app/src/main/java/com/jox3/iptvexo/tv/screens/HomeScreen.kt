@@ -97,6 +97,8 @@ fun HomeScreen(repo: TvRepo, nav: Nav, host: TvHost) {
     val epgV by repo.epgVersion
     val todayTick by com.jox3.iptvexo.tv.data.Today.tick
     LaunchedEffect(epgV, repo, todayTick) { runCatching { com.jox3.iptvexo.tv.data.Today.load(ctxToday, repo) } }
+    // ✨ Para ti: la IA recomienda películas y series según lo que ve este perfil
+    LaunchedEffect(repo, resume.size) { runCatching { com.jox3.iptvexo.tv.data.ForYou.load(ctxToday, repo) } }
 
     val result = state
     if (result == null) { StatusBox("Cargando…"); return }
@@ -165,6 +167,21 @@ fun HomeScreen(repo: TvRepo, nav: Nav, host: TvHost) {
                             else host.player.playMovie(r.item.id, r.item.name, fresh.imageOf(r.item), r.item.ext, r.item.categoryId)
                         },
                     )
+                }
+            }
+        }
+
+        // ── ✨ Para ti (la IA elige según lo que ve este perfil) ──
+        val forYou = com.jox3.iptvexo.tv.data.ForYou.picks.value
+        if (forYou.isNotEmpty()) item(key = "foryou") {
+            ShelfRow("✨ Para ti") {
+                items(forYou, key = { "fy" + it.item.kind + it.item.id }) { p ->
+                    val r = p.item
+                    PosterCard(r.name, r.image, onClick = {
+                        if (r.kind == "series") nav.open(Route.SeriesDetail(r.id, r.name, r.image))
+                        else nav.open(Route.MovieDetail(com.jox3.iptvexo.tv.data.Movie(r.id, r.name, r.image, "", r.ext, r.categoryId, 0L)))
+                    }, subtitle = p.why.ifBlank { if (r.kind == "series") "Serie" else "Película" },
+                        favorite = lib.isFavorite(r.kind, r.id))
                 }
             }
         }

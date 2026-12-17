@@ -22,7 +22,7 @@
 // GET  /v1/room/<código>/ws  → WebSocket de la sala (órdenes de reproducir, pausar, adelantar…).
 // GET  /v/<código>            → página de la invitación (póster, sinopsis, botón para abrir la app).
 
-import { aiSearch, aiEpg, aiStatus, aiFrame, aiToday, aiWhat, aiSame, aiWhat2, aiPick, aiSkip, aiGuide } from "./ai.js";
+import { aiSearch, aiEpg, aiStatus, aiFrame, aiToday, aiWhat, aiSame, aiWhat2, aiPick, aiSkip, aiGuide, aiForYou } from "./ai.js";
 import { stabPost, stabGet } from "./stab.js";
 import { watchPost, watchGet } from "./watch.js";
 
@@ -59,6 +59,7 @@ export default {
       if (url.pathname === "/v1/ai/status") return await aiStatus(env, url);
       if (url.pathname === "/v1/ai/frame" && req.method === "POST") return await aiFrame(req, env);
       if (url.pathname === "/v1/ai/today" && req.method === "POST") return await aiToday(req, env);
+      if (url.pathname === "/v1/ai/foryou" && req.method === "POST") return await aiForYou(req, env);
       if (url.pathname === "/v1/ai/what" && req.method === "POST") return await aiWhat(req, env);
       if (url.pathname === "/v1/ai/same" && req.method === "POST") return await aiSame(req, env);
       if (url.pathname === "/v1/ai/what2" && req.method === "POST") return await aiWhat2(req, env);

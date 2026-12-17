@@ -575,3 +575,40 @@ export async function aiGuide(req, env) {
     return json({ ok: false, error: "ia no disponible" }, 503);
   }
 }
+
+// ── ✨ Para ti: películas y series según lo que ha visto cada perfil ──
+
+const FORYOU_PROMPT = `Eres el recomendador de una app de películas y series. Te doy los GUSTOS de una persona
+(títulos que está viendo, que terminó o que guardó) y una lista numerada de títulos disponibles en su servidor.
+Elige hasta 12 de la lista que esa persona probablemente disfrute: mismo género, tono, actores, directores,
+franquicia o época, y mezcla películas y series si encajan. Prefiere títulos conocidos y bien valorados.
+No repitas el mismo título en distintas versiones. No elijas nada que ya esté en sus gustos.
+Para cada uno, una razón muy corta en español (máximo 8 palabras), por ejemplo "Si te gustó Breaking Bad"
+o "Del mismo director de Interestelar".
+Si es un perfil de NIÑOS, elige solo títulos aptos para niños.
+Responde SOLO con JSON: {"picks":[{"i":índice,"why":"razón corta"}]}`;
+
+export async function aiForYou(req, env) {
+  let body;
+  try { body = await req.json(); } catch { return json({ error: "json inválido" }, 400); }
+  const k = str(body.k, 120);
+  const taste = str(body.taste, 600);
+  const items = (Array.isArray(body.items) ? body.items : []).slice(0, 450).map((x) => str(x, 110));
+  if (!k || !taste || items.length < 8) return json({ error: "faltan datos" }, 400);
+  // Mismo perfil, mismos gustos y mismo catálogo: se responde lo guardado (12 horas)
+  const key = "f|" + k;
+  const hit = await cacheGet(env, key, 12 * 3600 * 1000);
+  if (hit) return json({ ok: true, cached: true, ...hit });
+  try {
+    const head = `Gustos: ${taste}\n` + (body.kids === true ? "Es un perfil de NIÑOS.\n" : "");
+    const o = await ask(env, FORYOU_PROMPT, head + items.map((s, i) => i + "|" + s).join("\n"), 700);
+    const picks = (Array.isArray(o.picks) ? o.picks : [])
+      .filter((p) => Number.isInteger(p?.i) && p.i >= 0 && p.i < items.length)
+      .slice(0, 12).map((p) => ({ i: p.i, why: str(p.why, 80) }));
+    const out = { picks };
+    if (picks.length) await cachePut(env, key, out);
+    return json({ ok: true, via: lastVia, ...out });
+  } catch (e) {
+    return json({ ok: false, error: "ia no disponible" }, 503);
+  }
+}

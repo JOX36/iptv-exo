@@ -137,6 +137,11 @@ jobs:
           curl -sS -X POST "$U/v1/ai/what2" -H 'content-type: application/json' --data @/tmp/what3.json | tee /tmp/ai7.json; echo
           if grep -q '"ok":true' /tmp/ai7.json && grep -q '"heard":true' /tmp/ai7.json; then echo "::notice::Con audio: $(head -c 250 /tmp/ai7.json)"
           else echo "::warning::Con audio no respondió: $(head -c 300 /tmp/ai7.json)"; fi
+          # ✨ Para ti: recomendaciones según los gustos
+          printf '{"k":"prueba-%s","taste":"Breaking Bad, El Padrino, Narcos","items":["Serie: Better Call Saul","Película: Toy Story","Serie: Ozark","Película: Scarface","Película: Frozen","Serie: Peaky Blinders","Película: Buscando a Nemo","Película: Goodfellas","Serie: Bob Esponja"]}' "$(date +%s)" > /tmp/fy.json
+          curl -sS -X POST "$U/v1/ai/foryou" -H 'content-type: application/json' --data @/tmp/fy.json | tee /tmp/fyr.json; echo
+          if grep -q '"ok":true' /tmp/fyr.json; then echo "::notice::Para ti: $(head -c 250 /tmp/fyr.json)"
+          else echo "::warning::Para ti no respondió: $(head -c 200 /tmp/fyr.json)"; fi
           # Intro exacta (TheIntroDB): Los Simpson (TMDB 456) T4E1
           curl -sS -o /dev/null -w "%{http_code}" -X POST "$U/v1/errors" -H 'content-type: application/json' -d '{"items":[]}' | grep -q 400 || { echo "::error::/v1/errors no valida"; exit 1; }
           curl -sS "$U/v1/segments?tmdb=456&s=4&e=1&dur=1377000" | tee /tmp/seg.json; echo
