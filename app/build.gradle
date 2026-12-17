@@ -104,6 +104,9 @@ android {
                              '-opt-in=androidx.compose.material3.ExperimentalMaterial3Api',
                              '-opt-in=androidx.compose.ui.ExperimentalComposeUiApi',
                              '-opt-in=androidx.compose.foundation.ExperimentalFoundationApi']
+        // Compose: las listas (List, Map…) cuentan como estables. Así una fila o un panel que recibe
+        // la misma lista no se vuelve a dibujar cada vez que algo cambia arriba (menos trabajo al mover el cursor).
+        freeCompilerArgs += ['-P', "plugin:androidx.compose.compiler.plugins.kotlin:stabilityConfigurationPath=${project.projectDir.absolutePath}/compose-stability.conf"]
     }
     packagingOptions {
         resources { excludes += ['/META-INF/{AL2.0,LGPL2.1}'] }
