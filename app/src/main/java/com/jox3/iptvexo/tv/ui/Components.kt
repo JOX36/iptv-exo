@@ -120,8 +120,8 @@ fun focusWeight(): androidx.compose.ui.text.font.FontWeight =
 
 /**
  * Categoría de la lista lateral. Se distinguen dos cosas:
- *  - la que está ABIERTA: texto cian y una barrita a la izquierda (sin relleno);
- *  - la que tiene el CURSOR: fondo claro y letra oscura gruesa.
+ *  - la que está ABIERTA: texto cian sobre un tinte celeste suave (sin barrita);
+ *  - la que tiene el CURSOR: fondo celeste lleno y letra oscura.
  * Antes ambas tenían relleno y parecían dos marcadas a la vez.
  */
 @Composable
@@ -132,22 +132,19 @@ fun CategoryItem(
         onClick = onClick,
         modifier = modifier.fillMaxWidth().height(48.dp),
         focusedScale = 1f,
-        container = Color.Transparent,
+        // La abierta: un tinte celeste suave (sin barrita); la del cursor: celeste lleno
+        container = if (open) Color(0x1F22C3EE) else Color.Transparent,
         // Cian con letra oscura (como el menú del reproductor): el blanco encandila en la TV y se come la letra
         focusedContainer = Jx.Accent,
         content = if (open) Jx.Accent else Jx.TextSoft,
         focusedContent = Jx.OnAccent,
         ring = false,
     ) {
-        val f = LocalSurfaceFocused.current
-        if (open) Box(Modifier.align(Alignment.CenterStart).padding(start = 3.dp).width(4.dp).height(22.dp)
-            .background(if (f) Jx.OnAccent else Jx.Accent, RoundedCornerShape(2.dp)))
-        // Bebas Neue: letra alta (todo en mayúsculas) que se lee desde el sofá. Tiene un solo grosor,
-        // así que lo que distingue la abierta y la del cursor es el color, no la negrilla.
-        Text(label, style = Type.Label.copy(fontFamily = Tall, fontSize = 23.sp, lineHeight = 24.sp, letterSpacing = 0.6.sp,
-            fontWeight = androidx.compose.ui.text.font.FontWeight.Normal),
+        // Rajdhani, la misma letra de los títulos de la app (antes Bebas Neue: no iba con el diseño)
+        Text(label, style = Type.H2.copy(fontFamily = Display, fontSize = 21.sp, lineHeight = 24.sp,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
             maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            modifier = Modifier.align(Alignment.CenterStart).padding(start = 15.dp, end = 10.dp))
+            modifier = Modifier.align(Alignment.CenterStart).padding(start = 14.dp, end = 10.dp))
     }
 }
 
