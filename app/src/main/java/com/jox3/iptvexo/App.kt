@@ -37,6 +37,8 @@ class App : Application() {
         com.jox3.iptvexo.tv.data.Matches.init(this)
         // Guía de internet guardada en el equipo (base de datos): se puede usar sin volver a leer los XML
         com.jox3.iptvexo.tv.data.EpgDb.init(this)
+        // De madrugada se baja la guía del día con la app cerrada (no aplica al vigilante)
+        if (!com.jox3.iptvexo.AppMode.watch) com.jox3.iptvexo.tv.data.GuideNight.schedule(this)
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             try {
