@@ -288,6 +288,7 @@ private fun App(player: VideoPlayer, crashedLastTime: Boolean) {
             },
             onDeleteSaved = { acc ->
                 store.remove(acc)
+                com.jox3.tvdesktop.data.Vault.markRemoved(acc.key)   // que el respaldo con código JOX3 no lo vuelva a traer
                 com.jox3.tvdesktop.data.ServerAccess.forget(acc.key)
                 if (prefill?.key == acc.key) prefill = null
             },
