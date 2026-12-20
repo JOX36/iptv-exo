@@ -239,6 +239,8 @@ fun SearchScreen(live: LiveController, onOpen: (ServerHub.Copy) -> Unit) {
                     Text(if (hit.kind == "live") "${hit.copies.size} señales, de la más estable a la menos. ¿Cuál pones?"
                         else "Está en ${hit.copies.size} lugares. ¿Cuál abres?", color = Jx.Muted, fontFamily = Exo2, fontSize = 13.sp)
                     Spacer(Modifier.height(12.dp))
+                    // Lo que dan ahora en cada señal (una sola consulta para todas, igual que Android)
+                    val nowMap by produceState<Map<String, ServerHub.NowInfo>?>(null, hit) { value = ServerHub.nowForCopies(hit.copies) }
                     val ordered = if (hit.kind != "live") hit.copies else {
                         val r = com.jox3.tvdesktop.player.Stability.ranked(hit.copies, servers.account)
                         r + hit.copies.filter { c -> r.none { it === c } }
@@ -266,7 +268,8 @@ fun SearchScreen(live: LiveController, onOpen: (ServerHub.Copy) -> Unit) {
                                     Text(c.name, color = Jx.Text, fontFamily = Exo2, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(ServerHub.name(servers.all, c.account) + if (here) " (en uso)" else "", color = Jx.Faint, fontFamily = Exo2, fontSize = 12.sp)
                                     if (c.kind == "live") {
-                                        val now by produceState<String?>(null, c) { value = ServerHub.nowOn(c) }
+                                        val map = nowMap
+                                        val now: String? = if (map == null) null else map[c.account.key + "|" + c.id]?.label().orEmpty()
                                         Text(when (now) { null -> "Buscando la guía…"; "" -> "Sin guía en este servidor"; else -> "▶ Ahora: $now" },
                                             color = if (now.isNullOrEmpty()) Jx.Faint else Jx.Accent, fontFamily = Exo2, fontSize = 12.sp,
                                             maxLines = 1, overflow = TextOverflow.Ellipsis)
