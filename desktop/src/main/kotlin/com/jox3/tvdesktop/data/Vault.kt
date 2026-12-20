@@ -122,7 +122,7 @@ object Vault {
     }
 
     /** Contenido cifrado: {v:1, servers:[{host,user,pass}], updated, profile, removed}. */
-    internal fun contentJson(servers: List<Account>, profileId: String, now: Long, removed: Map<String, Long>): String {
+    internal fun contentJson(servers: List<Account>, profileId: String, now: Long, removed: Map<String, Long> = emptyMap()): String {
         val arr = JSONArray()
         servers.forEach { arr.put(JSONObject().put("host", it.host).put("user", it.user).put("pass", it.pass)) }
         val rm = JSONObject()
