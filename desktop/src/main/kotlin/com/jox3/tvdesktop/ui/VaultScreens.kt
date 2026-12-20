@@ -198,16 +198,15 @@ private fun ServerChecklist(servers: List<Account>, checked: Set<String>, onTogg
 }
 
 /**
- * Al entrar a un perfil: si este servidor no es de los que ve el perfil, pasa a uno de los suyos;
- * si el perfil guarda servidores con un código JOX3 y este equipo aún no los tiene, pide el código.
- * Muestra [content] mientras tanto (o cuando no hace falta).
+ * Al entrar a un perfil: si este servidor no es de los que ve el perfil, pasa a uno de los suyos.
+ * El código JOX3 NO se pide aquí: se escribe cuando uno quiera desde Administrar perfiles.
+ * Muestra [content] siempre.
  */
 @Composable
 fun VaultUnlockGate(
     store: ProfileStore, accounts: AccountStore, profileId: String, onSwitch: (Account) -> Unit,
     content: @Composable () -> Unit,
 ) {
-    var ask by remember(profileId) { mutableStateOf<Profile?>(null) }
     // Servidor recién agregado sin dueño: queda de este perfil en vez de esconderse (antes de mostrar nada)
     remember(profileId) { store.byId(profileId)?.let { p -> ServerAccess.claimFresh(accounts, p, store.account.key) } }
     fun checkVisible() {
@@ -216,67 +215,14 @@ fun VaultUnlockGate(
         if (vis.isNotEmpty() && vis.none { it.key == store.account.key }) onSwitch(vis.first())
     }
     LaunchedEffect(profileId) {
-        fun needs(p: Profile?) = p != null && Vault.needsUnlock(p)
         checkVisible()
-        if (needs(store.byId(profileId))) { ask = store.byId(profileId); return@LaunchedEffect }
-        // Puede que el código se haya creado en otro equipo hace poco: traer los perfiles y revisar otra vez
+        // Puede que el código se haya creado en otro equipo hace poco: traer los perfiles
         CloudSync.syncProfiles(store)
-        if (needs(store.byId(profileId))) { ask = store.byId(profileId); return@LaunchedEffect }
         // Código en este equipo: traer servidores agregados en otros equipos y subir contraseñas cambiadas
         delay(4000)
         store.byId(profileId)?.takeIf { it.vaultId.isNotEmpty() }?.let { Vault.refresh(it, accounts); checkVisible() }
     }
-    val a = ask
-    if (a != null) Box(Modifier.fillMaxSize().background(Jx.Bg)) {
-        UnlockPrompt(accounts, a, onFinish = { ask = null; checkVisible() })
-    } else content()
-}
-
-/** Al elegir un perfil con código JOX3 en un equipo que aún no tiene sus servidores. */
-@Composable
-private fun UnlockPrompt(accounts: AccountStore, p: Profile, onFinish: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    var typed by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf("") }
-    fun go() {
-        val n = Vault.normalize(typed) ?: run { error = CODE_HINT; return }
-        busy = true; error = ""
-        scope.launch {
-            try {
-                if (Vault.derive(n).id != p.vaultId) error = "Ese no es el código de ${p.name}"
-                else {
-                    val r = Vault.fetch(n)
-                    val before = accounts.all().map { it.key }.toSet()
-                    accounts.addAll(r.servers)
-                    // Los que llegaron con el código son de esta persona: no se mezclan con los de la casa
-                    ServerAccess.claimFromVault(p, r.servers, r.servers.map { it.key }.toSet() - before, accounts)
-                    Vault.saveLocal(p.vaultId, n)
-                    onFinish()
-                }
-            } catch (e: Exception) { error = e.message ?: "No se pudo conectar" }
-            busy = false
-        }
-    }
-    Column(Modifier.fillMaxSize().padding(horizontal = 120.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Avatar(p.emoji, p.color, 100.dp)
-        Spacer(Modifier.height(14.dp))
-        Text("Hola, ${p.name}", color = Jx.Text, fontFamily = Exo2, fontWeight = FontWeight.SemiBold, fontSize = 28.sp)
-        Spacer(Modifier.height(6.dp))
-        Text("Tu perfil tiene ${p.vaultCount} servidor${if (p.vaultCount == 1) "" else "es"} guardado${if (p.vaultCount == 1) "" else "s"}. " +
-            "Escribe tu código JOX3 para agregarlos a este equipo.", color = Jx.Muted, fontFamily = Exo2, fontSize = 14.sp, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(18.dp))
-        Box(Modifier.widthIn(max = 420.dp)) { CodeField(typed, { typed = it }) { go() } }
-        Spacer(Modifier.height(8.dp))
-        Text(error, color = Jx.Live, fontFamily = Exo2, fontSize = 13.sp)
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            PillButton(if (busy) "Revisando…" else "Agregar servidores") { if (!busy) go() }
-            GhostButton("Ahora no") { Vault.skippedThisLaunch.add(p.vaultId); onFinish() }
-        }
-        Spacer(Modifier.height(10.dp))
-        GhostButton("No volver a preguntar en este equipo") { Vault.dismiss(p.vaultId); onFinish() }
-    }
+    content()
 }
 
 /**

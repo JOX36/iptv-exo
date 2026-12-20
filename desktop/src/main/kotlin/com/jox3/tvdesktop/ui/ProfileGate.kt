@@ -58,6 +58,7 @@ import com.jox3.tvdesktop.data.CloudSync
 import com.jox3.tvdesktop.data.Profile
 import com.jox3.tvdesktop.data.ProfileStore
 import com.jox3.tvdesktop.data.Profiles
+import com.jox3.tvdesktop.data.Vault
 
 private sealed interface GateMode {
     data object Pick : GateMode
@@ -312,10 +313,19 @@ private fun EditScreen(store: ProfileStore, profile: Profile?, onDone: () -> Uni
                 if (hasPin) GhostButton("Quitar PIN") { newPin = null; removePin = true }
             }
             if (profile != null) {
-                val withVault = (store.byId(profile.id) ?: profile).vaultId.isNotEmpty()
-                Text(if (withVault) "☁️ Sus servidores se guardan con un código JOX3" else "☁️ Lleva tus servidores a cualquier equipo con un código",
-                    color = Jx.TextSoft, fontFamily = Exo2, fontSize = 13.sp)
-                GhostButton(if (withVault) "Mis servidores en la nube" else "Guardar mis servidores en la nube") { onVault(store.byId(profile.id) ?: profile) }
+                val pv = store.byId(profile.id) ?: profile
+                val withVault = pv.vaultId.isNotEmpty()
+                val needsCode = withVault && Vault.localCode(pv.vaultId) == null
+                Text(when {
+                    needsCode -> "☁️ Tienes ${pv.vaultCount} servidor${if (pv.vaultCount == 1) "" else "es"} en la nube. Escribe tu código JOX3 para traerlos a este equipo"
+                    withVault -> "☁️ Sus servidores se guardan con un código JOX3"
+                    else -> "☁️ Lleva tus servidores a cualquier equipo con un código"
+                }, color = Jx.TextSoft, fontFamily = Exo2, fontSize = 13.sp)
+                GhostButton(when {
+                    needsCode -> "Escribir mi código JOX3"
+                    withVault -> "Mis servidores en la nube"
+                    else -> "Guardar mis servidores en la nube"
+                }) { onVault(pv) }
             }
             Spacer(Modifier.height(4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {

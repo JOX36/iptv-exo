@@ -176,26 +176,6 @@ object Vault {
         writeLocal(o)
     }
 
-    /** El perfil guarda servidores con código y este equipo aún no los tiene (ni dijo "no preguntar"). */
-    fun needsUnlock(p: Profile): Boolean {
-        val v = p.vaultId
-        return v.isNotEmpty() && localCode(v) == null && !dismissed(v) && v !in skippedThisLaunch
-    }
-
-    /** "No volver a preguntar en este equipo". */
-    @Synchronized
-    fun dismissed(vaultId: String) = readLocal().optJSONObject("skip")?.optBoolean(vaultId) == true
-
-    @Synchronized
-    fun dismiss(vaultId: String) {
-        val o = readLocal()
-        o.put("skip", (o.optJSONObject("skip") ?: JSONObject()).put(vaultId, true))
-        writeLocal(o)
-    }
-
-    /** "Ahora no": no se vuelve a preguntar hasta que se abra el programa otra vez. */
-    val skippedThisLaunch = HashSet<String>()
-
     // ── Servidores eliminados (no deben volver desde el respaldo) ──
 
     private fun readMap(o: JSONObject?): Map<String, Long> {
