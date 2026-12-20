@@ -4,7 +4,10 @@ import com.jox3.tvdesktop.core.AppDirs
 import com.jox3.tvdesktop.core.Log
 import com.jox3.tvdesktop.core.SafeFile
 import com.jox3.tvdesktop.core.Secrets
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -30,9 +33,11 @@ object Vault {
     private const val LEN = 10
     private const val ITERATIONS = 60_000
     private val SALT = "jox3-vault-v1".toByteArray()
+    private const val KEEP_MS = 180L * 86_400_000L   // las marcas de "eliminado" duran 6 meses
 
     class Keys(val id: String, val key: ByteArray)
-    class Content(val servers: List<Account>, val updated: Long, val profileId: String = "")
+    /** [removed]: servidores que la persona eliminó (clave → cuándo), para que no vuelvan a aparecer. */
+    class Content(val servers: List<Account>, val updated: Long, val profileId: String = "", val removed: Map<String, Long> = emptyMap())
     class NotFound : Exception("No hay servidores guardados con ese código")
 
     fun newCode(): String {
@@ -113,20 +118,23 @@ object Vault {
             arr.optJSONObject(i)?.let { s -> Account(s.optString("host"), s.optString("user"), s.optString("pass")) }
                 ?.takeIf { it.host.isNotBlank() && it.user.isNotBlank() }
         }
-        return Content(servers, o.optLong("updated"), o.optString("profile"))
+        return Content(servers, o.optLong("updated"), o.optString("profile"), readMap(o.optJSONObject("removed")))
     }
 
-    /** Contenido cifrado: {v:1, servers:[{host,user,pass}], updated, profile}. */
-    internal fun contentJson(servers: List<Account>, profileId: String, now: Long): String {
+    /** Contenido cifrado: {v:1, servers:[{host,user,pass}], updated, profile, removed}. */
+    internal fun contentJson(servers: List<Account>, profileId: String, now: Long, removed: Map<String, Long> = emptyMap()): String {
         val arr = JSONArray()
         servers.forEach { arr.put(JSONObject().put("host", it.host).put("user", it.user).put("pass", it.pass)) }
-        return JSONObject().put("v", 1).put("servers", arr).put("updated", now).put("profile", profileId).toString()
+        val rm = JSONObject()
+        prune(removed).forEach { (k, t) -> rm.put(k, t) }
+        return JSONObject().put("v", 1).put("servers", arr).put("updated", now).put("profile", profileId)
+            .put("removed", rm).toString()
     }
 
-    suspend fun upload(code: String, servers: List<Account>, profileId: String = ""): Boolean {
+    suspend fun upload(code: String, servers: List<Account>, profileId: String = "", removed: Map<String, Long> = emptyMap()): Boolean {
         val keys = derive(code)
         val now = System.currentTimeMillis()
-        val data = encrypt(keys, contentJson(servers, profileId, now))
+        val data = encrypt(keys, contentJson(servers, profileId, now, removed))
         val change = JSONObject().put("list", "vault").put("item", "v").put("ts", now).put("data", data)
         return CloudSync.post(keys.id, SCOPE, now, listOf(change)) != null
     }
@@ -188,6 +196,66 @@ object Vault {
     /** "Ahora no": no se vuelve a preguntar hasta que se abra el programa otra vez. */
     val skippedThisLaunch = HashSet<String>()
 
+    // ── Servidores eliminados (no deben volver desde el respaldo) ──
+
+    private fun readMap(o: JSONObject?): Map<String, Long> {
+        if (o == null) return emptyMap()
+        return o.keys().asSequence().associateWith { o.optLong(it) }
+    }
+
+    /** Quita las marcas más viejas que [KEEP_MS]. */
+    private fun prune(m: Map<String, Long>): Map<String, Long> {
+        val min = System.currentTimeMillis() - KEEP_MS
+        return m.filterValues { it >= min }
+    }
+
+    @Synchronized
+    private fun localMap(name: String): Map<String, Long> = readLocal().optJSONObject(name)?.let { readMap(it) } ?: emptyMap()
+
+    /** Guarda [t] para [key] en la sección [name] de este equipo; con null, la quita. */
+    @Synchronized
+    private fun putLocal(name: String, key: String, t: Long?) {
+        val o = readLocal()
+        val sub = o.optJSONObject(name) ?: JSONObject()
+        if (t == null) sub.remove(key) else sub.put(key, t)
+        o.put(name, sub)
+        writeLocal(o)
+    }
+
+    private val bg = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * La persona eliminó este servidor del equipo: queda anotado para que el respaldo con
+     * código JOX3 no lo vuelva a traer (antes reaparecía a los pocos segundos) y se quita
+     * también del respaldo la próxima vez que se sincronice.
+     */
+    fun markRemoved(key: String) {
+        val now = System.currentTimeMillis()
+        putLocal("gone", key, now)
+        putLocal("added", key, null)
+        // Se quita ya mismo de los respaldos guardados en este equipo (si no hay internet,
+        // queda anotado y se hace en la próxima sincronización)
+        val codes = readLocal().optJSONObject("codes")?.let { c ->
+            c.keys().asSequence().mapNotNull { id -> c.optString(id).takeIf { it.isNotEmpty() }?.let { Secrets.unprotect(it) } }.toList()
+        }.orEmpty()
+        if (codes.isEmpty()) return
+        bg.launch {
+            codes.forEach { code ->
+                runCatching {
+                    val content = fetch(code)
+                    upload(code, content.servers.filter { it.key != key }, content.profileId, content.removed + (key to now))
+                }
+            }
+        }
+    }
+
+    /** La persona volvió a agregar a mano un servidor que había eliminado: vale más lo último. */
+    fun markAdded(key: String) {
+        if (key !in localMap("gone")) return
+        putLocal("gone", key, null)
+        putLocal("added", key, System.currentTimeMillis())
+    }
+
     /**
      * Si este equipo tiene el código del perfil: trae los servidores agregados en otros equipos
      * y vuelve a subir la lista si cambió algo aquí (por ejemplo la contraseña de uno).
@@ -196,17 +264,24 @@ object Vault {
         val code = localCode(profile.vaultId) ?: return
         runCatching {
             val content = fetch(code)
-            val remote = content.servers
+            // Eliminados: los del respaldo (de cualquier equipo) y los de este equipo; si aquí se
+            // volvió a agregar uno después de eliminarlo, vale lo último
+            val gone = localMap("gone")
+            val removed = (content.removed.keys + gone.keys).associateWith { k ->
+                maxOf(content.removed[k] ?: 0L, gone[k] ?: 0L)
+            }.toMutableMap()
+            localMap("added").forEach { (k, t) -> if ((removed[k] ?: 0L) < t) removed.remove(k) }
+            val remote = content.servers.filter { it.key !in removed }
             // Lo guardado desde otro equipo también queda en este (como servidor de esta persona)
             val before = accounts.all().map { it.key }.toSet()
             accounts.addAll(remote)
             ServerAccess.claimFromVault(profile, remote, remote.map { it.key }.toSet() - before, accounts)
             // Contraseñas cambiadas aquí y servidores nuevos que agregó en este equipo
             val local = accounts.all()
-            val extra = local.filter { ServerAccess.owner(it.key) == profile.id && remote.none { r -> r.key == it.key } }
+            val extra = local.filter { ServerAccess.owner(it.key) == profile.id && it.key !in removed && remote.none { r -> r.key == it.key } }
             val updated = remote.map { r -> local.firstOrNull { it.key == r.key } ?: r } + extra
-            if (updated != remote || content.profileId != profile.id) {
-                if (upload(code, updated, profile.id)) ServerAccess.setVaultKeys(profile.id, updated.map { it.key }.toSet())
+            if (updated != content.servers || content.profileId != profile.id || prune(removed) != prune(content.removed)) {
+                if (upload(code, updated, profile.id, removed)) ServerAccess.setVaultKeys(profile.id, updated.map { it.key }.toSet())
             }
         }.onFailure { Log.w("Código JOX3: no se pudo actualizar (${it.message})") }
     }
