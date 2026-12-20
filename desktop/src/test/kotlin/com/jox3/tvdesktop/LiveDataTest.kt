@@ -67,8 +67,13 @@ class LiveDataTest {
         assertTrue(lib.toggleFavorite(ch))
         repeat(25) { lib.addRecentChannel(SavedItem("live", "$it", "C$it", "")) }
         assertEquals(LibraryStore.MAX_RECENT, lib.recentChannels.size)
-        Thread.sleep(400) // se guarda en segundo plano
-        val again = LibraryStore(acc, dir = dir)
+        // Se guarda en segundo plano: se vuelve a leer (hasta 5 s) hasta que llegue al disco
+        var again = LibraryStore(acc, dir = dir)
+        val limite = System.currentTimeMillis() + 5_000
+        while (again.recentChannels.isEmpty() && System.currentTimeMillis() < limite) {
+            Thread.sleep(50)
+            again = LibraryStore(acc, dir = dir)
+        }
         assertTrue(again.isFavorite("live", "10"))
         assertEquals("24", again.recentChannels.first().id)
         // Otra cuenta no ve esos favoritos
