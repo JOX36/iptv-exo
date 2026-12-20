@@ -28,6 +28,7 @@ class AccountStore(private val file: File = File(AppDirs.data, "accounts.json"))
 
     /** Guarda la cuenta (la más reciente primero) y la marca como activa. */
     fun use(acc: Account) {
+        if (accounts.none { it.key == acc.key }) Vault.markAdded(acc.key)   // la volvió a agregar a mano
         val list = (listOf(acc) + accounts.filter { it.key != acc.key }).take(MAX)
         accounts.clear(); accounts.addAll(list)
         currentKey.value = acc.key
